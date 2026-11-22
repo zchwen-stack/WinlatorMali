@@ -1,0 +1,751 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE resources [
+    <!ENTITY TERMUX_PACKAGE_NAME "com.winlator">
+    <!ENTITY TERMUX_X11_APP_NAME "Winlator:X11">
+    ]>
+<resources>
+    <string name="run">运行</string>
+    <string name="edit">编辑</string>
+    <string name="remove">删除</string>
+    <string name="add">添加</string>
+    <string name="shortcuts">快捷方式</string>
+    <string name="containers">容器</string>
+    <string name="input_controls">输入控制</string>
+    <string name="no_items_to_display">暂无内容</string>
+    <string name="new_container">新建容器</string>
+    <string name="edit_container">编辑容器</string>
+    <string name="creating_container">正在创建容器…</string>
+    <string name="removing_container">正在删除容器…</string>
+    <string name="duplicating_container">正在复制容器…</string>
+    <string name="installing_system_files">正在安装系统文件…</string>
+    <string name="updating_system_files">正在更新系统文件…</string>
+    <string name="starting_up">正在启动…</string>
+    <string name="waiting_for_render">正在等待游戏出画面…</string>
+    <string name="waiting_for_container_render">正在等待桌面出画面…</string>
+    <string name="preparing_wine_prefix">正在准备 Wine 前缀（首次使用该版本需要几分钟）…</string>
+    <string name="wine_prefix_ready">Wine 前缀已就绪</string>
+    <string name="steam_first_run">首次启动：正在安装 Steam（约 2–5 分钟，只需一次）…</string>
+    <string name="installing_steam">正在安装 Steam…</string>
+    <string name="unable_to_install_system_files">无法安装系统文件</string>
+    <string name="keyboard">键盘</string>
+    <string name="toggle_fullscreen">切换全屏</string>
+    <string name="exit">退出</string>
+    <string name="no_control_element_selected">未选中任何控制元素</string>
+    <string name="scale">缩放</string>
+    <string name="shape">形状</string>
+    <string name="type">类型</string>
+    <string name="binding">绑定</string>
+    <string name="binding_secondary">次要绑定</string>
+    <string name="binding_up">上方向绑定</string>
+    <string name="binding_right">右方向绑定</string>
+    <string name="binding_down">下方向绑定</string>
+    <string name="binding_left">左方向绑定</string>
+    <string name="overlay_opacity">悬浮层不透明度</string>
+    <string name="profile">配置方案</string>
+    <string name="select_profile">选择配置方案</string>
+    <string name="profile_name">配置方案名称</string>
+    <string name="name">名称</string>
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+    <string name="untitled">未命名</string>
+    <string name="no_profile_selected">未选择配置方案</string>
+    <string name="no_profile_found">未找到配置方案</string>
+    <string name="do_you_want_to_remove_this_profile">要删除此配置方案吗？</string>
+    <string name="do_you_want_to_duplicate_this_profile">要复制此配置方案吗？</string>
+    <string name="do_you_want_to_duplicate_this_preset">要复制此预设吗？</string>
+    <string name="do_you_want_to_remove_this_container">要删除此容器吗？</string>
+    <string name="do_you_want_to_duplicate_this_container">要复制此容器吗？</string>
+    <string name="do_you_want_to_remove_this_shortcut">要删除此快捷方式吗？</string>
+    <string name="do_you_want_to_remove_this_controller">要删除此手柄配置吗？</string>
+    <string name="do_you_want_to_remove_this_wine_version">要删除此 Wine 版本吗？</string>
+    <string name="do_you_want_to_remove_this_preset">要删除此预设吗？</string>
+    <string name="do_you_want_to_end_this_process">要结束此进程吗？</string>
+    <string name="controls_editor">控制编辑器</string>
+    <string name="enabled">已启用</string>
+    <string name="disabled">已禁用</string>
+    <string name="container">容器</string>
+    <string name="screen_size">屏幕尺寸</string>
+    <string name="new_environment_variable">新建环境变量</string>
+    <string name="environment_variables">环境变量</string>
+    <string name="value">值</string>
+    <string name="processor_affinity">处理器亲和性</string>
+    <string name="processor_affinity_32_bit_apps">处理器亲和性（32 位应用）</string>
+    <string name="cursor_speed">光标速度</string>
+    <string name="pause">暂停</string>
+    <string name="resume">继续</string>
+    <string name="display_and_session">显示与会话</string>
+    <string name="mouse_settings">鼠标设置</string>
+    <string name="relative_mouse_movement">相对鼠标移动</string>
+    <string name="toggle_switch">切换开关</string>
+    <string name="profile_exported_to">配置方案已导出到</string>
+    <string name="unable_to_import_profile">无法导入配置方案</string>
+    <string name="wine_configuration">Wine 配置</string>
+    <string name="registry_keys">注册表项</string>
+    <string name="csmt">CSMT（命令流多线程）</string>
+    <string name="gpu_name">GPU 名称</string>
+    <string name="offscreen_rendering_mode">离屏渲染模式</string>
+    <string name="strict_shader_math">严格着色器数学</string>
+    <string name="video_memory_size">显存大小</string>
+    <string name="show_fps">显示 FPS</string>
+    <string name="none">无</string>
+    <string name="custom_text">自定义文本</string>
+    <string name="icon">图标</string>
+    <string name="import_profile">导入配置方案</string>
+    <string name="export_profile">导出配置方案</string>
+    <string name="touchpad_help">触摸板帮助</string>
+    <string name="touchpad_help_mouse_left_click_title">鼠标左键</string>
+    <string name="touchpad_help_mouse_left_click_description">单指轻点</string>
+    <string name="touchpad_help_mouse_right_click_title">鼠标右键</string>
+    <string name="touchpad_help_mouse_right_click_description">一指按住后另一指轻点</string>
+    <string name="touchpad_help_mouse_scroll_wheel_title">鼠标滚轮</string>
+    <string name="touchpad_help_mouse_scroll_wheel_description">双指轻点并移动</string>
+    <string name="touchpad_help_main_menu_title">主菜单</string>
+    <string name="touchpad_help_main_menu_description">四指轻点</string>
+    <string name="duplicate">复制</string>
+    <string name="about">关于</string>
+    <string name="graphics_enhancements">画面增强</string>
+    <string name="motion_blur">动态模糊</string>
+    <string name="credits_and_third_party_apps">致谢与第三方应用</string>
+    <string name="external_controllers">外接手柄</string>
+    <string name="graphics_driver">显卡驱动</string>
+    <string name="audio_driver">音频驱动</string>
+    <string name="loading">加载中…</string>
+    <string name="press_any_button_on_your_controller">请按下手柄上的任意按键</string>
+    <string name="bindings">个绑定</string>
+    <string name="show_touchscreen_controls">显示触屏控制</string>
+    <string name="dxwrapper">DX 转译层</string>
+    <string name="mouse_warp_override">鼠标传送覆盖</string>
+    <string name="direct3d">Direct3D</string>
+    <string name="directinput">DirectInput</string>
+    <string name="directsound">DirectSound</string>
+    <string name="directmusic">DirectMusic</string>
+    <string name="directplay">DirectPlay</string>
+    <string name="directshow">DirectShow</string>
+    <string name="directx">DirectX</string>
+    <string name="xaudio">XAudio</string>
+    <string name="vcrun2010">Visual C++ 2010</string>
+    <string name="opengl">OpenGL</string>
+    <string name="settings">设置</string>
+    <string name="file_manager">文件管理器</string>
+    <string name="rename">重命名</string>
+    <string name="open">打开</string>
+    <string name="exec_arguments">启动参数</string>
+    <string name="win_components">Windows 组件</string>
+    <string name="drives">驱动器</string>
+    <string name="range">范围</string>
+    <string name="enable">启用</string>
+    <string name="disable">禁用</string>
+    <string name="force">强制</string>
+    <string name="installed_wine">已安装的 Wine</string>
+    <string name="install_wine">安装 Wine</string>
+    <string name="arch">架构</string>
+    <string name="version">版本</string>
+    <string name="dxvk_version">DXVK 版本</string>
+    <string name="vkd3d_version">VKD3D 版本</string>
+    <string name="unable_to_install_wine">无法安装 Wine</string>
+    <string name="unable_to_remove_this_wine_version">无法删除此 Wine 版本</string>
+    <string name="wine_version">Wine 版本</string>
+    <string name="removing_wine">正在删除 Wine…</string>
+    <string name="preparing_installation">正在准备安装…</string>
+    <string name="finishing_installation">正在完成安装…</string>
+    <string name="storage_info">存储信息</string>
+    <string name="drive_c">C 盘</string>
+    <string name="cache">缓存</string>
+    <string name="total">总计</string>
+    <string name="clear_cache">清除缓存</string>
+    <string name="estimated_used_space">预计已用空间</string>
+    <string name="advanced">高级</string>
+    <string name="box64">Box64</string>
+    <string name="system">系统</string>
+    <string name="box64_preset">Box64 预设</string>
+    <string name="box64_version">Box64 版本</string>
+    <string name="letter">盘符</string>
+    <string name="target_path">目标路径</string>
+    <string name="xserver">X 服务</string>
+    <string name="use_dri3_extension">使用 DRI3 扩展</string>
+    <string name="width">宽度</string>
+    <string name="height">高度</string>
+    <string name="old">旧</string>
+    <string name="_new">新</string>
+    <string name="task_manager">任务管理器</string>
+    <string name="process_name">进程名</string>
+    <string name="pid">PID</string>
+    <string name="memory">内存</string>
+    <string name="end_process">结束进程</string>
+    <string name="new_task">新建任务</string>
+    <string name="processes">进程</string>
+    <string name="orientation">方向</string>
+    <string name="horizontal">横向</string>
+    <string name="vertical">纵向</string>
+    <string name="open_file">打开文件</string>
+    <string name="download_file">下载文件</string>
+    <string name="do_you_want_to_download_the_selected_profiles">要下载所选的配置方案吗？</string>
+    <string name="downloading_file">正在下载文件…</string>
+    <string name="unable_to_load_profile_list">无法加载配置方案列表</string>
+    <string name="copy">复制</string>
+    <string name="cut">剪切</string>
+    <string name="paste">粘贴</string>
+    <string name="size">大小</string>
+    <string name="properties">属性</string>
+    <string name="sort">排序</string>
+    <string name="by_name">按名称</string>
+    <string name="by_date">按日期</string>
+    <string name="by_size">按大小</string>
+    <string name="overwrite">覆盖</string>
+    <string name="installed_version">已安装版本</string>
+    <string name="unable_to_download_file">无法下载文件</string>
+    <string name="stability">稳定性</string>
+    <string name="compatibility">兼容性</string>
+    <string name="intermediate">均衡</string>
+    <string name="performance">性能</string>
+    <string name="performance_x87_off">性能（关闭 x86 降精度）</string>
+    <string name="performance_tso">性能（TSO）</string>
+    <string name="unreal_engine_3">虚幻引擎 3</string>
+    <string name="unity">Unity</string>
+    <string name="unity_mono_bleeding_edge">Unity Mono 前沿版</string>
+    <string name="max_performance">极限性能</string>
+    <string name="denuvo">Denuvo</string>
+    <string name="num_items">%1$d 个项目</string>
+    <string name="preset">预设</string>
+    <string name="you_cannot_remove_this_preset">无法删除此预设</string>
+    <string name="dxwrapper_help_content"><![CDATA[
+        <i><b>WineD3D</b></i> 把 DirectX 1-11 翻译到 OpenGL。<br /><br />
+        <i><b>DXVK</b></i> 把 Direct3D 9-11 翻译到 Vulkan。<br /><br />
+        <i><b>VKD3D</b></i> 把 Direct3D 12 翻译到 Vulkan。<br /><br />
+        <i><b>CnC DDraw</b></i> 是 DirectDraw 的实现，对经典游戏兼容性更好。
+    ]]></string>
+    <string name="box64_env_var_help__dynarec_safeflags"><![CDATA[
+        Handling of flags on CALL/RET opcodes<br /><br />
+        <b>0</b> : Treats CALL/RET as if it never needed flags (faster, unstable)<br />
+        <b>1</b> : Most RET will need flags, most CALLS will not<br />
+        <b>2</b> : All CALL/RET will need flags (slower)
+    ]]></string>
+    <string name="box64_env_var_help__dynarec_fastnan">按 x86 方式生成 -NAN</string>
+    <string name="box64_env_var_help__dynarec_fastround">生成精确的 x86 舍入</string>
+    <string name="box64_env_var_help__dynarec_x87double">x87 模拟使用 Float/Double</string>
+    <string name="box64_env_var_help__dynarec_bigblock"><![CDATA[
+        Dynarec building BigBlock<br /><br />
+        <b>0</b> : Don\'t try to build block as big as possible<br />
+        <b>1</b> : Build Dynarec block as big as possible<br />
+        <b>2</b> : Build Dynarec block bigger (continue when block overlaps, but only for blocks in elf memory)<br />
+        <b>3</b> : Build Dynarec block bigger (continue when block overlaps, for all types of memory)
+    ]]></string>
+    <string name="box64_env_var_help__dynarec_strongmem"><![CDATA[
+        Simulation of Strong Memory model<br /><br />
+        <b>0</b> : Don\'t try anything special<br />
+        <b>1</b> : Enable some Memory Barrier when writing to memory (on some MOV opcode)<br />
+        <b>2</b> : All 1 plus a Memory Barrier on every write to memory using MOV<br />
+        <b>3</b> : All 2 plus Memory Barrier when reading from memory and on some SSE/SSE2 opcodes
+    ]]></string>
+    <string name="box64_env_var_help__dynarec_forward">定义构建代码块时允许的最大前向值</string>
+    <string name="box64_env_var_help__dynarec_callret">CALL/RET 指令优化</string>
+    <string name="box64_env_var_help__dynarec_wait">定义 Dynarec 是否等待 FillBlock 就绪</string>
+    <string name="box64_env_var_help__dynarec_weakbarrier"><![CDATA[
+        Tweak memory barriers to reduce performance impact of strong memory emulation<br /><br />
+        <b>0</b> : Use regular safe barriers<br />
+        <b>1</b> : Use weak barriers for mild performance boost<br />
+        <b>2</b> : Use weak barriers, additionally disable last write barriers]]></string>
+    <string name="box64_env_var_help__dynarec_aligned_atomics"><![CDATA[
+        Generate aligned atomics only (only available on Arm64 for now).<br /><br />
+        <b>0</b> : Generate unaligned atomics handling code.<br />
+        <b>1</b> : Generate aligned atomics only, which is faster and smaller code size, but will cause SIGBUS for LOCK prefixed opcodes operating on aligned data addresses.]]></string>
+    <string name="box64_env_var_help__dynarec_df"><![CDATA[
+        Enable or disable the use of deferred flags.<br /><br />
+        <b>0</b> : Disable the use of deferred flags.<br />
+        <b>1</b> : Enable the use of deferred flags.]]></string>
+    <string name="box64_env_var_help__dynarec_dirty"><![CDATA[
+        Allow continue running a block that is unprotected and potentially dirty.<br /><br />
+        <b>0</b> : Do not allow continue running a block that is unprotected and potentially dirty.<br />
+        <b>1</b> : Allow continue to run a dynablock that write data in the same page as code. It can gets faster in loading time of some game but can also get unexpected crashes.<br />
+        <b>2</b> : Will also, when it detect an HotPage, flag that page as NEVERCLEAN, and so it will not be write protected but Block build from that page will always be tested. It can be faster that way (but some SMC case might not be trapped).]]></string>
+    <string name="show_adrenotools_unsupported">在不支持的设备上启用/显示 Adreno Tools</string>
+    <string name="box64_env_var_help__dynarec_nativeflags"><![CDATA[
+        Enable or disable the use of native flags.<br /><br />
+        <b>0</b> : Do not use native flags.<br />
+        <b>1</b> : Use native flags when possible.]]></string>
+    <string name="box64_env_var_help__dynarec_pause"><![CDATA[
+        Enable x86 PAUSE emulation, may help the performance of spinlocks.<br /><br />
+        <b>0</b> : Ignore x86 PAUSE instruction.<br />
+        <b>1</b> : Use YIELD to emulate x86 PAUSE instruction.<br />
+        <b>2</b> : Use WFI to emulate x86 PAUSE instruction.<br />
+        <b>3</b> : Use SEVL+WFE to emulate x86 PAUSE instruction.
+    ]]></string>
+    <string name="box64_env_var_help__bleeding_edge">启用实验性且可能不稳定的 Dynarec 优化。</string>
+    <string name="box64_env_var_help__jvm">针对 Java 虚拟机（JVM）负载优化 Dynarec。</string>
+    <string name="box64_env_var_help__tcc">启用 TinyCC（TCC）集成，即时编译部分辅助函数。</string>
+    <string name="box64_env_var_help__hotpage">定义 Dynarec 中 HotPage 检测的阈值。</string>
+    <string name="box64_env_var_help__fastfcode">浮点运算使用更快但兼容性略低的代码生成</string>
+    <string name="box64_env_var_help__avx"><![CDATA[
+        AVX and AVX2 implemented, along with BMI1, BMI2, ADX, FMA, F16C and RDANDR extension!<br /><br />
+        <b>0</b> : Disable AVX extension<br />
+        <b>1</b> : enable AVX, BMI1, F16C and VAES extension.<br />
+        <b>2</b> : All 1 plus enable AVX2, BMI2, FMA, ADX,VPCLMULQDQ and RDRAND.<br />\
+    ]]></string>
+    <string name="box64_env_var_help__sse42">启用或禁用 SSE4.2 指令集模拟。</string>
+    <string name="box64_env_var_help__sha">启用或禁用 SHA 指令集扩展。</string>
+    <string name="box64_env_var_help__futex_waitv">使用 futex_waitv 系统调用提升同步性能（需要内核 5.14+）</string>
+    <string name="box64_env_var_help__dynarec_gdb">启用 GDB stub 调试 Dynarec 生成的代码。</string>
+    <string name="box64_env_var_help__dynarec_strongmem_page"><![CDATA[
+        Strong memory emulation per page<br /><br />
+        <b>0</b> : Disabled<br />
+        <b>1</b> : Enabled for code pages<br />
+        <b>2</b> : Enabled for all pages
+    ]]></string>
+    <string name="box64_env_var_help__maxcpu">Box64 向程序呈现的最大 CPU 数量</string>
+    <string name="box64_env_var_help__unityplayer">检测 UnityPlayer.dll 并应用 strongmem 设置</string>
+    <string name="box64_env_var_help__mmap32">强制所有内存分配位于 32 位地址空间</string>
+    <string name="fexcore_env_var_help__tsoenabled">启用 TSO IR 操作（多线程应用必需）。</string>
+    <string name="fexcore_env_var_help__core">选择 FEXCore 执行模式：0 为 JIT（快），1 为解释器（慢）。</string>
+    <string name="fexcore_env_var_help__paranoidtso">启用更严格的 TSO 检查，仅当标准 TSO 不够时使用。</string>
+    <string name="fexcore_env_var_help__smc_symbolic">启用符号化 SMC 检查，特定场景下可能更快。</string>
+    <string name="fexcore_env_var_help__abi_rewrite">启用 x86 ABI 重写以更好匹配宿主 ARM ABI。</string>
+    <string name="fexcore_env_var_help__gdb_port">设置远程调试的 GDB 端口，0 为禁用。</string>
+    <string name="fexcore_env_var_help__cpu_cores">覆盖上报给应用的 CPU 核心数。</string>
+    <string name="fexcore_env_var_help__linux_kernel_version">伪造上报给客户机的 Linux 内核版本（如 5.15.0）。</string>
+    <string name="fexcore_env_var_help__posix_shm">使用 POSIX 共享内存替代 SystemV。</string>
+    <string name="fexcore_env_var_help__mappable_w_x">允许内存同时映射为可写与可执行（W+X）。</string>
+    <string name="fexcore_env_var_help__smc_force_all">强制对所有内存页进行自修改代码（SMC）检查。</string>
+    <string name="fexcore_env_var_help__vectortsoenabled">TSO 启用时使向量读写原子化。</string>
+    <string name="fexcore_env_var_help__halfbarriertsoenabled">TSO 下非对齐读写使用半屏障原子操作。</string>
+    <string name="fexcore_env_var_help__memcpysettsoenabled">TSO 下使 REP MOVS / REP STOS 原子化。</string>
+    <string name="fexcore_env_var_help__multiblock">启用多代码块编译，可能增加 JIT 编译耗时。</string>
+    <string name="fexcore_env_var_help__hostfeatures">控制 CPU 特性强制上报。</string>
+    <string name="fexcore_env_var_help__smalltscscale">在低频系统上缩放 TSC。</string>
+    <string name="fexcore_env_var_help__smc_checks">自修改代码（SMC）检查。</string>
+    <string name="fexcore_env_var_help__volatilemetadata">可用时使用 PE 文件的易失性元数据做 TSO。</string>
+    <string name="fexcore_env_var_help__monohacks">针对 Mono 检测的特殊 SMC + JIT 块技巧。</string>
+    <string name="fexcore_env_var_help__hidehypervisorbit">隐藏 CPUID 虚拟化位（对因此崩溃的应用有用）。</string>
+    <string name="fexcore_env_var_help__disablel2cache">禁用 FEXCore JIT L2 缓存查找，省内存但会引入卡顿。</string>
+    <string name="fexcore_env_var_help__dynamicl1cache">FEXCore JIT L1 缓存改为动态大小，省内存但会引入卡顿。</string>
+    <string name="fexcore_env_var_help__x87reducedprecision">以 64 位精度模拟 x87 浮点，精度略降但性能更好。</string>
+    <string name="columns">列</string>
+    <string name="directinput_mapper_type">DirectInput 映射类型</string>
+    <string name="desktop">桌面</string>
+    <string name="theme">主题</string>
+    <string name="background">背景</string>
+    <string name="max_device_memory">最大设备内存</string>
+    <string name="frame_rate">帧率</string>
+    <string name="configuration">配置</string>
+    <string name="browse">浏览</string>
+    <string name="magnifier">放大镜</string>
+    <string name="bring_to_front">置顶</string>
+    <string name="options">选项</string>
+    <string name="enable_experimental_wow64_mode">启用实验性 WoW64 模式</string>
+    <string name="logs">日志</string>
+    <string name="import_lossless_dll">导入 Lossless.dll</string>
+    <string name="lossless_dll_missing">尚未导入 Lossless.dll（LSFG 帧生成需要它生成缓存）</string>
+    <string name="lossless_dll_imported">已导入 Lossless.dll，LSFG 缓存会在选用时校验/生成</string>
+    <string name="lsfg_native_import_info">从 Lossless Scaling 安装目录选择 Lossless.dll。导入后会在本机生成 LSFG 专用缓存，Vulkan 渲染器的插帧引擎即可选 LSFG。</string>
+    <string name="enable_wine_debug">启用 Wine 调试</string>
+    <string name="enable_box64_logs">启用 Box64 日志</string>
+    <string name="export">导出</string>
+    <string name="logs_exported_to">日志已导出到</string>
+    <string name="general">通用</string>
+    <string name="msg_warning_install_wine">警告：建议仅在测试时安装新版本 Wine。</string>
+    <string name="startup_selection">启动选择</string>
+    <string name="wine_debug_channel">Wine 调试通道</string>
+    <string name="game_controller">统一控制系统</string>
+    <string name="vibration">振动</string>
+    <string name="vibration_slot">槽位 %1$d</string>
+    <string name="test_vibration">测试振动</string>
+    <string name="controller_vibration_test">手柄振动测试</string>
+    <string name="left_motor_heavy">左电机重震（Rumble）</string>
+    <string name="right_motor_light">右电机轻震（Buzz）</string>
+    <string name="both_motors">双电机（完整震动）</string>
+    <string name="pulse_pattern">脉冲模式测试</string>
+    <string name="start_vibration_test">开始振动测试</string>
+    <string name="stop_vibration">停止振动</string>
+    <string name="grant_usb_permission">授予 USB 权限</string>
+
+    <string name="experimental">实验性</string>
+    <string name="glibc_exp_edition">基于</string>
+    <string name="enabled_async">启用异步</string>
+    <string name="enabled_async_cache">启用异步缓存</string>
+    <string name="dxvk_config">DXVK 配置</string>
+    <string name="dxvk_config_defaults_info">恢复 DXVK 默认配置</string>
+    <string name="vkd3d_feature_level">VKD3D 特性级别</string>
+    <string name="filter">筛选</string>
+    <string name="all">全部</string>
+    <string name="group">分组</string>
+    <string name="new_group">新建分组</string>
+    <string name="import_group">导入分组</string>
+    <string name="new_file">新建文件</string>
+    <string name="new_folder">新建文件夹</string>
+    <string name="new_item">新建项目</string>
+    <string name="group_edit">编辑分组</string>
+    <string name="group_name">分组名称</string>
+    <string name="do_you_want_to_duplicate_this_group">要复制此分组吗？</string>
+    <string name="do_you_want_to_remove_this_group">要删除此分组吗？</string>
+    <string name="do_you_want_to_duplicate_this_process">要复制此进程吗？</string>
+    <string name="do_you_want_to_remove_this_process">要删除此进程吗？</string>
+    <string name="do_you_want_to_remove_this_variable">要删除此变量吗？</string>
+    <string name="variable_name">变量名</string>
+    <string name="variable_already_exists">变量已存在</string>
+    <string name="cannot_remove_default_profile">无法删除默认配置方案。</string>
+    <string name="cannot_edit_default_profile">无法编辑默认配置方案。</string>
+    <string name="do_you_want_to_restore_default_profile">要恢复默认配置方案吗？</string>
+    <string name="simulate_touch_screen">模拟触摸屏</string>
+    <string name="install_content">安装内容</string>
+    <string name="content_type">内容类型</string>
+    <string name="contents">内容中心</string>
+    <string name="do_you_want_to_install_content">要安装附加内容吗？</string>
+    <string name="pls_make_sure_content_trustworthy">内容中包含可执行文件。不安全的可执行文件可能危及设备安全，请确认来源可信。</string>
+    <string name="content_suffix_is_wcp_packed_xz_zst">内容文件扩展名为 .wcp，使用 XZ 或 Zstandard 压缩。</string>
+    <string name="installing_content">正在安装内容…</string>
+    <string name="unable_to_install_content">无法安装内容。</string>
+    <string name="install_failed">安装失败</string>
+    <string name="file_cannot_be_recognied">无法识别该文件。</string>
+    <string name="profile_not_found_in_content">内容中未找到配置方案。</string>
+    <string name="profile_cannot_be_recognized">无法识别配置方案</string>
+    <string name="content_already_exist">要安装的内容已存在。</string>
+    <string name="content_info">内容信息</string>
+    <string name="version_code">版本号</string>
+    <string name="description">描述</string>
+    <string name="file_list">文件列表</string>
+    <string name="_continue">继续</string>
+    <string name="content_installed_success">内容安装成功！</string>
+    <string name="content_cannot_be_trusted">内容不可信。</string>
+    <string name="content_is_incomplete">内容不完整。</string>
+    <string name="warning_content_has_untrusted_files">警告：附加内容包含不受信任的文件。通常风险较低，因为 zip 格式无法保留 Linux 文件权限。</string>
+    <string name="warning">警告</string>
+    <string name="do_you_want_to_remove_this_content">要删除此内容吗？</string>
+    <string name="add_to_home_screen">添加到主屏幕</string>
+    <string name="shortcut_not_available">此快捷方式已失效，请删除或重新创建。</string>
+    <string name="enable_file_provider">启用文件提供器</string>
+    <string name="take_effect_next_startup">该选项将在下次启动时生效。</string>
+    <string name="imagefs">Imagefs 系统镜像</string>
+    <string name="reinstall_imagefs">重装 Imagefs</string>
+    <string name="do_you_want_to_reinstall_imagefs">要重装 Imagefs 吗？此操作会把系统文件恢复为默认状态。</string>
+    <string name="unable_to_remove_content_since_container_using">无法删除此内容，因为有容器正在使用它。</string>
+    <string name="get_more_contents_form_github">访问 https://github.com/longjunyu2/winlator/releases 获取更多内容。</string>
+    <string name="setup_failed">初始化失败</string>
+    <string name="graphics_driver_configuration">显卡驱动配置</string>
+    <string name="select_graphics_driver_version">选择显卡驱动版本：</string>
+    <string name="graphics_driver_version">显卡驱动版本</string>
+    <string name="graphics_driver_available_extensions">可用扩展</string>
+    <string name="add_to_homescreen">添加到主屏幕</string>
+    <string name="add_save">添加存档</string>
+    <string name="saves">存档</string>
+    <string name="import_save">导入存档</string>
+    <string name="transfer">迁移</string>
+    <string name="share">分享</string>
+    <string name="unregister">注销</string>
+    <string name="no_saves_to_display">暂无存档</string>
+    <string name="new_save">注册存档</string>
+    <string name="save_path">存档路径</string>
+    <string name="save_title">存档名称</string>
+    <string name="save_container">所选容器</string>
+    <string name="select_save_path">定位存档文件夹</string>
+    <string name="select_container_first">请选择存档所在的容器。</string>
+    <string name="fill_all_fields">路径和存档名称为必填项</string>
+    <string name="invalid_path">存档目录路径无效</string>
+    <string name="confirm_selection">确认选择</string>
+    <string name="select_directory">选择存档目录</string>
+    <string name="invalid_container">路径无效</string>
+    <string name="up_directory">上一级</string>
+    <string name="edit_save_title">更新存档名称</string>
+    <string name="edit_save">保存编辑</string>
+    <string name="original_save_path">已注册的存档路径</string>
+    <string name="updated_save_path">更新后的存档路径</string>
+    <string name="confirmation">确认</string>
+    <string name="yes">是</string>
+    <string name="no">否</string>
+    <string name="path_not_changed_prompt">路径未修改，要继续吗？</string>
+    <string name="save_transfer">迁移存档</string>
+    <string name="select_container">目标容器：</string>
+    <string name="transfer_complete">迁移完成</string>
+    <string name="transfer_failed">迁移失败</string>
+    <string name="unable_to_transfer_save">无法迁移存档</string>
+    <string name="spinner_container_selection">迁移中…</string>
+    <string name="name_required">必须填写名称</string>
+    <string name="exporting_save">正在导出存档…</string>
+    <string name="importing_save">正在导入存档…</string>
+    <string name="_copy">副本</string>
+    <string name="copying_file">正在复制文件…</string>
+    <string name="moving_file">正在移动文件…</string>
+    <string name="deleting_file">正在删除文件…</string>
+    <string name="backing_up_data">正在备份数据…</string>
+    <string name="restoring_data">正在恢复数据…</string>
+    <string name="midi_sound_font">MIDI 音色库</string>
+    <string name="sound">声音</string>
+    <string name="do_you_want_to_remove_this_sound_font">要删除此音色库吗？</string>
+    <string name="sound_font_removed_success">音色库删除成功！</string>
+    <string name="sound_font_removed_failed">音色库删除失败！</string>
+    <string name="sound_font_installed_success">音色库安装成功！</string>
+    <string name="sound_font_installed_failed">音色库安装失败！</string>
+    <string name="sound_font_already_exist">要安装的音色库已存在。</string>
+    <string name="unable_to_install_soundfont">无法安装音色库</string>
+    <string name="installing_soundfont">正在安装音色库…</string>
+    <string name="sound_font_bad_format">音色库格式错误。</string>
+    <string name="cannot_remove_default_sound_font">无法删除默认音色库</string>
+    <string name="enable_dinput_for_wine_game">为 Wine 游戏启用 DInput</string>
+    <string name="enable_xinput_for_wine_game">为 Wine 游戏启用 XInput</string>
+
+    <string name="help_xinput"><![CDATA[
+        如果游戏通过 <i><b>XInput API</b></i> 支持手柄，请开启此项。<br/><br/>
+        该选项同时影响<i><b>虚拟</b></i>手柄（由输入控制提供）与<i><b>实体</b></i>手柄。
+    ]]></string>
+    <string name="help_dinput"><![CDATA[
+        如果游戏通过 <i><b>DInput API</b></i> 支持手柄，请开启此项。<br/><br/>
+        该选项同时影响<i><b>虚拟</b></i>手柄（由输入控制提供）与<i><b>实体</b></i>手柄。
+    ]]></string>
+    <string name="help_exclusive_xinput">部分游戏（如雷曼：起源、极品飞车 9）在禁用 XInput 时可能因原生 dinput/sdl 钩子而崩溃。遇到崩溃请启用 XInput 或关闭独占模式。</string>
+    <string name="enable_xinput_and_dinput_same_time">部分游戏同时支持两种 API，可同时启用 XInput 与 DInput。</string>
+    <string name="warning_gamepad_mouse_mix">警告：在同一控制器上混用手柄与鼠标绑定，可能导致游戏出现异常行为。建议只用手柄绑定，或只用鼠标/键盘绑定。</string>
+    <string name="startup_normal">标准（加载全部服务）</string>
+    <string name="startup_essential">精简（仅加载必要服务）</string>
+    <string name="startup_aggressive">激进（启动时停止服务）</string>
+    <string name="lc_all" translatable="false">LC_ALL</string>
+
+    <string name="toggle_orientation">切换横竖屏</string>
+    <string name="help_file_provider"><![CDATA[
+        <i><b>文件提供器</b></i>允许通过 Android 文件管理器访问 Winlator 的内部数据。<br/><br/>
+    ]]></string>
+    <string name="reconfigure">重新配置</string>
+    <string name="do_you_want_to_reconfigure_wine">要重新配置 Wine 吗？</string>
+
+    <string name="secondary_executable">路径：</string>
+    <string name="enter_secondary_exec_path">输入副执行文件路径</string>
+    <string name="exec_delay">启动延迟</string>
+    <string name="enter_delay_seconds">输入延迟秒数：</string>
+    <string name="use_secondary_executable">使用副执行文件？</string>
+    <string name="secondary_exec">副执行文件</string>
+    <string name="secondary_exe_path_subtext">（路径含空格时必须用引号包裹）</string>
+    <string name="pip_mode">画中画模式</string>
+    <string name="configure">配置</string>
+    <string name="enable_sendinput_mode">使用 Windows SendInput 模式</string>
+    <string name="enable_touchscreen_timeout">触屏超时（需重启）</string>
+    <string name="enable_touchscreen_haptics">启用触屏振动反馈</string>
+    <string name="help_steamgrid">SteamGrid API 密钥</string>
+    <string name="disable_xinput_for_shortcut">禁用 XInput（独占键鼠控制）</string>
+    <string name="num_controllers">手柄数量</string>
+    <string name="fullscreen_stretched">启用全屏（拉伸）</string>
+    <string name="export_container">导出容器</string>
+    <string name="exporting_container">正在导出容器…</string>
+
+    <string name="brightness">亮度</string>
+    <string name="contrast">对比度</string>
+    <string name="gamma">伽马</string>
+    <string name="color_adjustment">色彩调节</string>
+    <string name="enable_fxaa">启用 FXAA</string>
+    <string name="enable_crt_shader">启用 CRT 滤镜</string>
+
+    <string name="do_you_want_to_add_a_new_profile">要新建配置方案吗？</string>
+
+    <string name="default_profile">默认配置方案</string>
+
+    <string name="reset">重置</string>
+
+    <string name="enable_toon_shader">启用卡通着色器</string>
+    <string name="enable_ntsc_effect">启用 NTSC 效果</string>
+    <string name="enter_profile_name">输入配置方案名称</string>
+
+    <!-- In res/values/strings.xml -->
+    <!-- pending usage -->
+    <string name="configure_analog_sticks">配置摇杆</string>
+    <string name="analog_stick_settings">摇杆设置</string>
+    <string name="left_analog_stick_settings">左摇杆设置</string>
+    <string name="right_analog_stick_settings">右摇杆设置</string>
+    <string name="deadzone">死区：%1$d%%</string>
+    <string name="sensitivity">灵敏度：%1$d%%</string>
+    <string name="invert_x_axis_left">反转 X 轴（左摇杆）</string>
+    <string name="invert_y_axis_left">反转 Y 轴（左摇杆）</string>
+    <string name="invert_x_axis_right">反转 X 轴（右摇杆）</string>
+    <string name="invert_y_axis_right">反转 Y 轴（右摇杆）</string>
+    <string name="save">保存</string>
+
+
+
+    <string name="not_connected">未连接</string>
+    <string name="preferences_button_text">偏好设置</string>
+    <string name="help_button_text">帮助</string>
+    <string name="exit_button_text">退出</string>
+    <string name="extra_keys_config_desc">这里可以像 Termux 应用那样设置扩展按键变量（参见 <a href="http://wiki.termux.com/wiki/Touch_Keyboard#Extra_Keys_Row">文档</a>）等 \n
+例如：<b>META</b> 表示 <i>META 键</i>，\n
+<b>KEYBOARD</b> 表示 <i>软键盘开关键</i>，\n
+<b>PREFERENCES</b> 表示 <i>打开设置键</i>，\n
+<b>MOUSE_HELPER</b> 表示 <i>鼠标助手开关键</i>，\n
+<b>STYLUS_HELPER</b> 表示 <i>触控笔点击覆盖层开关键</i>，\n
+<b>EXIT</b> 表示 <i>退出应用键</i>。</string>
+    <string name="notification_content_text">下拉显示选项</string>
+    <string name="notification_open_preferences">偏好设置</string>
+    <string name="notification_exit">退出</string>
+    <string name="notification_restart_activity">重启</string>
+    <string name="notification_toggle_soft_keyboard">切换输入法</string>
+    <string name="notification_toggle_additional_key_bar">切换附加键盘</string>
+    <string name="notification_release_pointer_and_keyboard_capture">释放捕获</string>
+    <string name="notification_toggle_fullscreen">切换全屏</string>
+
+    <string name="pref_main">偏好设置</string>
+    <string name="pref_output">输出</string>
+    <string name="pref_pointer">指针</string>
+    <string name="pref_kbd">键盘</string>
+    <string name="pref_other">其他</string>
+    <string name="pref_version">版本</string>
+    <string name="pref_ekbar">附加按键栏偏好</string>
+    <string name="pref_userActions">用户动作响应</string>
+
+    <string name="pref_displayResolutionMode">显示分辨率模式</string>
+    <string name="pref_displayScale">显示缩放，%</string>
+    <string name="pref_displayResolutionExact">显示分辨率</string>
+    <string name="pref_displayResolutionCustom">显示分辨率</string>
+    <string name="pref_adjustResolution">调整所设分辨率以适配屏幕方向</string>
+    <string name="pref_displayStretch">拉伸铺满屏幕</string>
+    <string name="pref_Reseed">软键盘开启时重设屏幕</string>
+    <string name="pref_Reseed_summary">软键盘开启时将自动调整屏幕尺寸。</string>
+    <string name="pref_PIP">画中画模式</string>
+    <string name="pref_PIP_summary">按主屏键或最近任务键时以画中画模式显示应用</string>
+    <string name="pref_fullscreen">全屏</string>
+    <string name="pref_fullscreen_summary">在设备屏幕上切换沉浸模式</string>
+    <string name="pref_forceOrientation">屏幕方向</string>
+    <string name="pref_hideCutout">隐藏屏幕挖孔（如有）</string>
+    <string name="pref_keepScreenOn">保持屏幕常亮</string>
+
+    <string name="pref_touchMode">触屏输入模式</string>
+    <string name="pref_scaleTouchpad">显示缩放系数应用于触摸板</string>
+    <string name="pref_showStylusClickOverride">显示触控笔点击选项</string>
+    <string name="pref_showStylusClickOverride_summary">触控笔触摸覆盖：左/中/右键（仅触控笔）</string>
+    <string name="pref_stylusIsMouse">启用触控笔鼠标模式</string>
+    <string name="pref_stylusIsMouse_summary">将触控笔识别为鼠标</string>
+    <string name="pref_stylusButtonContactModifierMode">触控笔按键接触修饰模式</string>
+    <string name="pref_stylusButtonContactModifierMode_summary">触控笔按钮按下时作为修饰键</string>
+    <string name="pref_showMouseHelper">显示鼠标点击辅助层</string>
+    <string name="pref_showMouseHelper_summary">屏幕鼠标按键，可配合触摸板使用</string>
+    <string name="pref_pointerCapture">尽可能捕获外接指针设备</string>
+    <string name="pref_pointerCapture_summary">使用指针捕获 API 提升鼠标精度</string>
+    <string name="pref_transformCapturedPointer">变换捕获的指针移动</string>
+    <string name="pref_capturedPointerSpeedFactor">捕获指针速度系数，%</string>
+    <string name="pref_tapToMove">触摸板启用点击移动</string>
+
+    <string name="pref_showAdditionalKbd">显示附加键盘</string>
+    <string name="pref_showAdditionalKbd_summary">显示带附加按键的键盘。</string>
+    <string name="pref_showIMEWhileExternalConnected">外接键盘时显示输入法</string>
+    <string name="pref_showIMEWhileExternalConnected_summary">外接实体键盘时仍显示软键盘。</string>
+    <string name="pref_preferScancodes">尽可能优先使用扫描码</string>
+    <string name="pref_preferScancodes_summary">优先使用扫描码（游戏按键更准确）</string>
+    <string name="pref_hardwareKbdScancodesWorkaround">实体键盘扫描码兼容方案</string>
+    <string name="pref_hardwareKbdScancodesWorkaround_summary">修复部分设备的扫描码问题，多布局时可能异常。</string>
+    <string name="pref_dexMetaKeyCapture">拦截系统快捷键</string>
+    <string name="pref_dexMetaKeyCapture_summary">捕获 meta/Win 键组合到容器内</string>
+    <string name="pref_enableAccessibilityService">手动启用无障碍服务以拦截系统快捷键。</string>
+    <string name="pref_enableAccessibilityService_summary">打开无障碍设置。</string>
+    <string name="pref_enableAccessibilityServiceAutomatically">自动启用无障碍服务</string>
+    <string name="pref_enableAccessibilityServiceAutomatically_summary">需要 WRITE_SECURE_SETTINGS 权限。</string>
+    <string name="pref_pauseKeyInterceptingWithEsc">用 Esc 键暂停按键拦截</string>
+    <string name="pref_filterOutWinkey">过滤被拦截的 Win（Meta/Mod4）键。</string>
+    <string name="pref_filterOutWinkey_summary">过滤 Win 键，避免触发系统手势</string>
+    <string name="pref_enableGboardCJK">启用 CJK 版 Gboard 的兼容方案</string>
+    <string name="pref_enableGboardCJK_summary">可能需要 Android 14 与 Gboard 14</string>
+
+    <string name="pref_clipboardEnable">剪贴板共享</string>
+    <string name="pref_requestNotificationPermission">请求通知权限</string>
+    <string name="pref_xrMode">Meta Oculus XR 模式</string>
+    <string name="pref_configureResponseToUserActions">配置用户动作响应</string>
+    <string name="pref_storeSecondaryDisplayPreferencesSeparately">副屏偏好单独存储</string>
+    <string name="pref_storeSecondaryDisplayPreferencesSeparately_summary">在要配置的屏幕上打开此页</string>
+
+    <string name="pref_adjustHeightForEK">为附加按键栏调整显示高度</string>
+    <string name="pref_adjustHeightForEK_summary">切换附加按键栏时可能闪屏。</string>
+    <string name="pref_useTermuxEKBarBehaviour">附加按键栏的特效键在每次按键后自动失活</string>
+    <string name="pref_useTermuxEKBarBehaviour_summary">长按可锁定特效键</string>
+    <string name="pref_opacityEKBar">附加按键栏不透明度，%</string>
+    <string name="pref_extra_keys_config">附加按键配置</string>
+
+    <string name="pref_swipeUpAction">三指上滑</string>
+    <string name="pref_swipeDownAction">三指下滑</string>
+    <string name="pref_volumeUpAction">音量加</string>
+    <string name="pref_volumeDownAction">音量减</string>
+    <string name="pref_backButtonAction">返回键</string>
+    <string name="pref_notificationTapAction">点按通知</string>
+    <string name="pref_notificationButton0Action">通知第一个按钮</string>
+    <string name="pref_notificationButton1Action">通知第二个按钮</string>
+    <string name="pref_mediaKeysAction">媒体键</string>
+
+    <string name="pref_summary_requiresExactOrCustom">需要"显示分辨率模式"为"精确"或"自定义"</string>
+    <string name="pref_summary_requiresIntercepting">需要 DeX 模式或无障碍服务的系统快捷键拦截</string>
+    <string name="pref_summary_requiresTrackpadAndNative">需要触控板与原生模式支持</string>
+    <string name="fexcore_config">FEXCore 配置</string>
+    <string name="fexcore_preset">FEXCore 预设</string>
+    <string name="adrenotools_gpu_drivers">Adrenotools GPU 驱动</string>
+    <string name="install_drivers">安装驱动</string>
+    <string name="install_drivers_message">安装 GPU 驱动</string>
+    <string name="install_drivers_warning">此操作将安装最新 GPU 驱动</string>
+    <string name="enable_vulkan_api_dump">将 Vulkan API 调用转储到文件。</string>
+    <string name="dll_emulator">32 位模拟器</string>
+    <string name="open_with_android_browser">在 Wine 中打开安卓浏览器</string>
+    <string name="share_android_clipboard">与 Wine 共享安卓剪贴板</string>
+    <string name="ddraw_wrapper">DDraw 转译层</string>
+    <string name="fexcore_version">FEXCore 版本</string>
+    <string name="graphics_driver_max_device_memory">最大设备内存</string>
+    <string name="graphics_driver_sync_frame">逐帧同步</string>
+    <string name="graphics_driver_disable_present_wait">禁用 KHR_present_wait</string>
+    <string name="graphics_driver_present_modes">呈现模式</string>
+    <string name="graphics_driver_resource_type">内存资源类型</string>
+    <string name="graphics_driver_vulkan_version">Vulkan 版本</string>
+    <string name="bcn_layer_configuration">BCN 层配置</string>
+    <string name="graphics_driver_bcn_enabled">BCn 纹理模拟</string>
+    <string name="graphics_driver_bcn_keep_raw">保留 BCn 原始纹理</string>
+    <string name="graphics_driver_bcn_emulation">BCn 模拟</string>
+    <string name="graphics_driver_bcn_emulation_cache">BCn 模拟缓存</string>
+    <string name="ram_booster">内存加速器（LMK 触发）</string>
+    <string name="enable_ram_booster">启用内存加速器</string>
+    <string name="enable_ram_booster_toast">显示内存加速器通知</string>
+    <string name="disable_user_apps">禁用所有用户应用（Shizuku）</string>
+    <string name="disable_user_apps_hint">需 Shizuku 授权。开启后禁用除本应用外的用户应用（跳过 Shizuku、桌面与输入法）。</string>
+    <string name="crisis_threshold">危机阈值（%）</string>
+    <string name="pre_crisis_level">预警等级（%）</string>
+    <string name="crisis_intensity">危机加速强度（%）</string>
+    <string name="pre_crisis_intensity">预警加速强度（%）</string>
+    <string name="booster_profile">加速器档位</string>
+    <string name="shutdown">关机</string>
+    <string name="disable_mouse">开关鼠标</string>
+    <string name="enable_mouse">启用鼠标</string>
+    <string name="manage_cover_art">管理封面图</string>
+    <string name="manage_hero_art">管理主视觉图</string>
+    <string name="manage_graphics_drivers">管理显卡驱动</string>
+    <string name="manage_graphics_drivers_description">管理和更新 GPU 驱动包</string>
+    <string name="reset_all">全部重置</string>
+    <string name="reset_driver_confirm">要将此驱动重置为内置默认版本吗？</string>
+    <string name="reset_all_drivers_confirm">要将所有驱动重置为内置版本吗？</string>
+    <string name="driver_updated_success">驱动更新成功！</string>
+    <string name="driver_reset_success">驱动已重置为默认。</string>
+    <string name="driver_update_failed">驱动更新失败。</string>
+    <string name="bundled">内置</string>
+    <string name="updated">已更新</string>
+    <string name="no_notes_available">暂无说明。</string>
+    <string name="driver_details">驱动详情</string>
+    <string name="update_driver_initial_confirm">要更新 %1$s 吗？\n\n请确认文件名完全一致，且是有效的 .tzst 归档。</string>
+    <string name="update_driver_confirm">确定要用所选文件替换 %1$s 吗？\n\n这会覆盖当前版本。</string>
+    <string name="driver_file_mismatch">驱动文件不匹配</string>
+    <string name="unable_to_determine_filename">无法确定文件名</string>
+    <string name="search_cover_art">搜索封面图</string>
+    <string name="change_cover_art">更换封面图</string>
+    <string name="reset_cover_art">重置封面图</string>
+    <string name="search_hero_art">搜索主视觉图</string>
+    <string name="change_hero_art">更换主视觉图</string>
+    <string name="reset_hero_art">重置主视觉图</string>
+    <string name="search">搜索</string>
+    <string name="refresh">刷新</string>
+    <string name="opengl_driver">OpenGL 驱动</string>
+    <string name="graphics_driver_zink_state_on">Zink 已启用</string>
+    <string name="graphics_driver_zink_state_off">Zink 已关闭</string>
+    <string name="graphics_driver_gladio_state_on">Gladio OpenGL 已启用</string>
+    <string name="graphics_driver_gladio_state_off">Gladio OpenGL 已关闭（Zink）</string>
+
+    <!-- Steam 商店（移植自 WinlatorMaliPlus） -->
+    <string name="steam_store">Steam 商店</string>
+
+    <!-- PanVK / Adrenotools 驱动下载（汉化） -->
+    <string name="panvk_download_releases">浏览并下载 PanVK 驱动</string>
+    <string name="panvk_experimental_warning">PanVK 属于实验性驱动，流畅度与稳定性可能不如系统内置驱动，兼容性取决于 GPU、设备与内核。请自行承担风险；遇到问题时切回「系统」驱动。</string>
+    <string name="panvk_release_list_title">PanVK 驱动版本</string>
+    <string name="panvk_fetching_releases">正在从 GitHub 查询最新 PanVK 驱动…</string>
+    <string name="panvk_no_releases">没有找到兼容 Adrenotools 的 PanVK ZIP 驱动。</string>
+    <string name="panvk_download_confirm">仓库：@%1$s/%2$s\n文件：%3$s\n发布时间：%4$s\n已测试设备：%5$s\n\n这是实验性驱动，可能不如系统内置驱动稳定。确认下载并导入？</string>
+    <string name="panvk_downloading">正在下载并校验 PanVK ZIP…</string>
+    <string name="panvk_download_failed">无法下载或导入该 PanVK 驱动。ZIP 可能不兼容、不完整，或已安装。</string>
+    <string name="panvk_import_complete">PanVK 驱动已导入：%1$s</string>
+    <string name="panvk_choose_author">选择作者</string>
+    <string name="panvk_author_repositories">@%1$s · %2$d 个仓库 · %3$d 个驱动</string>
+    <string name="panvk_back_to_authors">返回作者列表</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Steam store UI: the blur backdrop view is created in code and tagged with this id. -->
+    <item name="GlassBackdrop" type="id" />
+    <!-- GlassSpinnerPopup uses this key to bind itself to a Spinner exactly once. -->
+    <item name="tag_glass_spinner_popup" type="id" />
+</resources>

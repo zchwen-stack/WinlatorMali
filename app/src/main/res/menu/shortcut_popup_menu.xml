@@ -1,0 +1,12 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/shortcut_settings" android:title="@string/settings" android:icon="@drawable/icon_popup_menu_settings" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_manage_cover_art" android:title="@string/manage_cover_art" android:icon="@drawable/icon_image_picker" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_manage_hero_art" android:title="@string/manage_hero_art" android:icon="@drawable/icon_image_picker" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_add_to_home_screen" android:title="@string/add_to_home_screen" android:icon="@drawable/icon_shortcut" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_remove" android:title="@string/remove" android:icon="@drawable/icon_popup_menu_remove" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_export" android:title="导出" android:icon="@drawable/icon_export" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_share_community" android:title="分享到社区" android:icon="@drawable/ic_share_community" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_clone_to_container" android:title="克隆" android:icon="@drawable/icon_popup_menu_transfer" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_save_manager" android:title="存档管理" android:icon="@drawable/icon_save_manager" android:iconTint="?attr/colorAccent" />
+    <item android:id="@+id/shortcut_properties" android:title="属性" android:icon="@drawable/icon_info" android:iconTint="?attr/colorAccent" />
+</menu>

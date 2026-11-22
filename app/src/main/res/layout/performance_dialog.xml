@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fillViewport="true"
+    android:scrollbars="vertical">
+
+    <LinearLayout
+        android:layout_width="340dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="免 Root 性能增强"
+            android:textStyle="bold"
+            android:textSize="14sp"
+            android:textColor="?attr/colorAccent"
+            android:layout_marginBottom="8dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bordered_panel_dark"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp">
+
+            <!-- Game Mode Signal -->
+            <CheckBox
+                android:id="@+id/CBDialogGameModeSignal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="游戏模式信号（API 33+）"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="通知厂商游戏加速（HyperBoost、Game Turbo、三星 Game Booster、Pixel）。"
+                android:textSize="11sp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:layout_marginStart="32dp"
+                android:layout_marginBottom="8dp" />
+
+            <!-- Thread Priority Boost -->
+            <CheckBox
+                android:id="@+id/CBDialogThreadPriority"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="线程优先级提升"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="把 Box64/Wine 工作线程提升到显示紧急优先级（-8/-4/-2）。"
+                android:textSize="11sp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:layout_marginStart="32dp"
+                android:layout_marginBottom="8dp" />
+
+            <!-- Prefer Big Cores -->
+            <CheckBox
+                android:id="@+id/CBDialogBigCores"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="优先用大核"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="通过 taskset 把模拟与游戏线程绑定到超大核/大核簇。"
+                android:textSize="11sp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:layout_marginStart="32dp"
+                android:layout_marginBottom="8dp" />
+
+            <!-- Sustained Performance Mode -->
+            <CheckBox
+                android:id="@+id/CBDialogSustainedPerf"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="持续性能模式"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="避免突然温控降频，保持帧间隔稳定。"
+                android:textSize="11sp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:layout_marginStart="32dp"
+                android:layout_marginBottom="8dp" />
+
+            <!-- Samsung Galaxy Boost -->
+            <LinearLayout
+                android:id="@+id/LLDialogSamsungBoost"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <CheckBox
+                    android:id="@+id/CBDialogSamsungBoost"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="三星游戏加速"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="启用三星 SPerf SDK 硬件提频。"
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_marginStart="32dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,616 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView
+    android:layout_width="340dp"
+    android:layout_height="300dp"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:fillViewport="true"
+    android:scrollbars="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <!-- ============================================================ -->
+        <!-- Color Preset                                                 -->
+        <!-- ============================================================ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bordered_panel_dark"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="色彩预设"
+                android:textStyle="bold"
+                android:textSize="13sp"
+                android:layout_marginBottom="6dp" />
+
+            <Spinner
+                android:id="@+id/SColorPreset"
+                style="@style/ComboBox"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:spinnerMode="dropdown" />
+
+            <LinearLayout
+                android:id="@+id/LLPresetStrength"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="4dp"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="强度" />
+
+                <com.winlator.cmod.widget.SeekBar
+                    android:id="@+id/SBPresetStrength"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    app:sbMaxValue="100"
+                    app:sbMinValue="0"
+                    app:sbStep="5" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ============================================================ -->
+        <!-- Upscaler                                                     -->
+        <!-- ============================================================ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bordered_panel_dark"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="超分辨率"
+                android:textStyle="bold"
+                android:textSize="13sp"
+                android:layout_marginBottom="4dp" />
+
+            <TextView
+                android:textSize="11sp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="把容器分辨率缩放到屏幕。SGSR 与 FSR 最锐利。"
+                android:layout_marginBottom="8dp" />
+
+            <Spinner
+                android:id="@+id/SUpscaler"
+                style="@style/ComboBox"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:spinnerMode="dropdown" />
+
+            <LinearLayout
+                android:id="@+id/LLUpscalerSharpness"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="4dp"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="超分锐度" />
+
+                <com.winlator.cmod.widget.SeekBar
+                    android:id="@+id/SBUpscalerSharpness"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    app:sbMaxValue="100"
+                    app:sbMinValue="0"
+                    app:sbStep="5" />
+            </LinearLayout>
+
+            <CheckBox
+                android:id="@+id/CBFitGameWindow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="把游戏窗口适配到屏幕" />
+
+            <TextView
+                android:textSize="11sp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="当游戏以低于容器的分辨率运行时（例如容器 1280x720、游戏 800x600），用所选超分算法直接放大到屏幕，保持宽高比。" />
+        </LinearLayout>
+
+        <!-- ============================================================ -->
+        <!-- Sharpening                                                   -->
+        <!-- ============================================================ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bordered_panel_dark"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="锐化"
+                android:textStyle="bold"
+                android:textSize="13sp"
+                android:layout_marginBottom="6dp" />
+
+            <Spinner
+                android:id="@+id/SSharpenMode"
+                style="@style/ComboBox"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:spinnerMode="dropdown" />
+
+            <LinearLayout
+                android:id="@+id/LLSharpenSettings"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="4dp"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="锐化强度" />
+
+                <com.winlator.cmod.widget.SeekBar
+                    android:id="@+id/SBSharpenLevel"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    app:sbMaxValue="5.0"
+                    app:sbMinValue="1.0"
+                    app:sbStep="1.0" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ============================================================ -->
+        <!-- Advanced (collapsed): color adjustment + effects             -->
+        <!-- ============================================================ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bordered_panel_dark"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:layout_marginBottom="10dp">
+
+            <LinearLayout
+                android:id="@+id/LLAdvancedHeader"
+                android:orientation="horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:background="?selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="高级（颜色与特效）"
+                    android:textStyle="bold"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/IVAdvancedArrow"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:src="@drawable/icon_list_item_folded"
+                    android:contentDescription="Expand"
+                    app:tint="?android:attr/textColorSecondary" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/LLAdvanced"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="12sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="@string/brightness" />
+
+                <com.winlator.cmod.widget.SeekBar
+                    android:id="@+id/SBBrightness"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    app:sbMaxValue="100"
+                    app:sbMinValue="-100"
+                    app:sbStep="1" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="@string/contrast" />
+
+                <com.winlator.cmod.widget.SeekBar
+                    android:id="@+id/SBContrast"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    app:sbMaxValue="100"
+                    app:sbMinValue="-100"
+                    app:sbStep="1" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="@string/gamma" />
+
+                <com.winlator.cmod.widget.SeekBar
+                    android:id="@+id/SBGamma"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    app:sbMaxValue="3.0"
+                    app:sbMinValue="0.5"
+                    app:sbStep="0.05" />
+
+                <CheckBox
+                    android:id="@+id/CBEnableHDR"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="伪 HDR（泛光 + 对比度）" />
+
+                <CheckBox
+                    android:id="@+id/CBEnableFXAA"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="FXAA（抗锯齿）" />
+
+                <CheckBox
+                    android:id="@+id/CBEnableToon"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="卡通描边" />
+
+                <CheckBox
+                    android:id="@+id/CBEnableCRT"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="CRT 扫描线" />
+
+                <CheckBox
+                    android:id="@+id/CBEnableNTSC"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="NTSC 信号" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ============================================================ -->
+        <!-- Universal FPS Limiter                                        -->
+        <!-- ============================================================ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bordered_panel_dark"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:layout_marginBottom="10dp">
+
+            <LinearLayout
+                android:orientation="horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="6dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="帧率限制"
+                    android:textStyle="bold"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/IVFPSLimitInfo"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:padding="4dp"
+                    android:src="@drawable/ic_driver_info"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Info"
+                    app:tint="?android:attr/textColorSecondary" />
+            </LinearLayout>
+
+            <Spinner
+                android:id="@+id/SFPSLimit"
+                style="@style/ComboBox"
+                android:entries="@array/fps_limit_entries"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:spinnerMode="dropdown" />
+
+            <EditText
+                android:id="@+id/ETCustomFPSLimit"
+                style="@style/EditText"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:inputType="number"
+                android:hint="自定义帧率上限（如 40、72、144）"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- ============================================================ -->
+        <!-- Frame Generation                                             -->
+        <!-- ============================================================ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bordered_panel_dark"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:layout_marginBottom="10dp">
+
+            <LinearLayout
+                android:orientation="horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="6dp">
+
+                <TextView
+                    android:id="@+id/TVFrameGenTitle"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="帧生成"
+                    android:textStyle="bold"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/IVFrameGenInfo"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:padding="4dp"
+                    android:src="@drawable/ic_driver_info"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Info"
+                    app:tint="?android:attr/textColorSecondary" />
+            </LinearLayout>
+
+            <CheckBox
+                android:id="@+id/CBFrameGen"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="启用帧生成" />
+
+            <LinearLayout
+                android:id="@+id/LLFrameGenMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="模式" />
+
+                <Spinner
+                    android:id="@+id/SFrameGenTarget"
+                    style="@style/ComboBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="2dp"
+                    android:spinnerMode="dropdown" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/LLFrameGenQuality"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="画质" />
+
+                <Spinner
+                    android:id="@+id/SFrameGenQuality"
+                    style="@style/ComboBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="2dp"
+                    android:spinnerMode="dropdown" />
+            </LinearLayout>
+
+            <!-- Vulkan win-fg/LSFG multiplier (Bannerlator's Off/2x/3x/4x row). -->
+            <LinearLayout
+                android:id="@+id/LLFrameGenMultiplier"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="倍率（Vulkan）" />
+
+                <Spinner
+                    android:id="@+id/SFrameGenMultiplier"
+                    style="@style/ComboBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="2dp"
+                    android:spinnerMode="dropdown" />
+            </LinearLayout>
+
+            <!-- Engine choice belongs to the Vulkan renderer: OpenGL always runs ZeroFG. -->
+            <LinearLayout
+                android:id="@+id/LLFrameGenEngine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="插帧引擎（Vulkan 渲染器）" />
+
+                <Spinner
+                    android:id="@+id/SFrameGenEngine"
+                    style="@style/ComboBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="2dp"
+                    android:spinnerMode="dropdown" />
+
+                <TextView
+                    android:id="@+id/TVFrameGenEngineHint"
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Win-FG 为内置引擎；LSFG 需先在 设置 → 帧生成 导入 Lossless.dll。" />
+            </LinearLayout>
+
+            <!-- Dedicated win-fg settings (Bannerlator): On/Off above, then model and flow scale. -->
+            <LinearLayout
+                android:id="@+id/LLWinFgSettings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bordered_panel_dark"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:layout_marginTop="8dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Win-FG 插帧设置（Bannerlator）"
+                    android:textStyle="bold"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="插值模型" />
+
+                <Spinner
+                    android:id="@+id/SFrameGenModel"
+                    style="@style/ComboBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="2dp"
+                    android:spinnerMode="dropdown" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="Flow Scale" />
+
+                <com.winlator.cmod.widget.SeekBar
+                    android:id="@+id/SBFrameGenFlowScale"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    app:sbMaxValue="100"
+                    app:sbMinValue="20"
+                    app:sbStep="5" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="11sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:text="光学流：单方向、开销低；双向：遮挡边缘更稳。Flow Scale 越高，运动估计越平滑，GPU 开销越大。性能预设固定为 Performance（Bannerlator 同款）。" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ============================================================ -->
+        <!-- Save                                                         -->
+        <!-- ============================================================ -->
+        <Button
+            android:id="@+id/BTSaveForGame"
+            style="@style/ButtonNeutral"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="仅为此游戏保存" />
+
+        <Button
+            android:id="@+id/BTSaveAsDefault"
+            style="@style/ButtonNeutral"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="保存为容器默认" />
+
+        <Button
+            android:id="@+id/BTResetEnhancements"
+            style="@style/ButtonNeutral"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/reset" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="16dp" />
+    </LinearLayout>
+</ScrollView>

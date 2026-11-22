@@ -1,0 +1,177 @@
+#include <android/log.h>
+#include <android/hardware_buffer.h>
+#include <android/native_window.h>
+
+#define EGL_EGLEXT_PROTOTYPES
+#define GL_GLEXT_PROTOTYPES
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
+#include <jni.h>
+#include <unistd.h>
+#include <string.h>
+
+#define LOG_TAG "System.out"
+#define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
+#define HAL_PIXEL_FORMAT_BGRA_8888 5
+
+// Function to create a hardware buffer
+AHardwareBuffer* createHardwareBuffer(int width, int height) {
+    AHardwareBuffer_Desc buffDesc = {};
+    buffDesc.width = width;
+    buffDesc.height = height;
+    buffDesc.layers = 1;
+    buffDesc.usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
+    buffDesc.format = HAL_PIXEL_FORMAT_BGRA_8888;
+
+    AHardwareBuffer *hardwareBuffer = NULL;
+    if (AHardwareBuffer_allocate(&buffDesc, &hardwareBuffer) != 0) {
+        printf("Failed to allocate AHardwareBuffer\n");
+        return NULL;
+    }
+
+    return hardwareBuffer;
+}
+
+// JNI method to extract a hardware buffer from a socketpair
+JNIEXPORT jlong JNICALL
+Java_com_winlator_cmod_renderer_GPUImage_hardwareBufferFromSocket(JNIEnv *env, jclass obj, jint fd) {
+    AHardwareBuffer *ahb;
+    
+    uint8_t buf = 1;
+    
+    if ((write(fd, &buf, 1)) == -1) {
+        printf("Failed to write data to socketpair");
+        return 0;
+    }
+    
+    if ((AHardwareBuffer_recvHandleFromUnixSocket(fd, &ahb)) != 0) {
+        printf("Failed to extract hardware buffer from socketpair");
+        return 0;
+    }
+    
+    return (jlong)ahb;
+}
+
+// JNI method to create a hardware buffer
+JNIEXPORT jlong JNICALL
+Java_com_winlator_cmod_renderer_GPUImage_createHardwareBuffer(JNIEnv *env, jclass obj, jshort width, jshort height) {
+    AHardwareBuffer *buffer = createHardwareBuffer(width, height);
+    if (!buffer) {
+        printf("Failed to create hardware buffer\n");
+        return 0;
+    }
+    return (jlong)buffer;
+}
+
+// JNI method to destroy a hardware buffer
+JNIEXPORT void JNICALL
+Java_com_winlator_cmod_renderer_GPUImage_destroyHardwareBuffer(JNIEnv *env, jclass obj, jlong hardwareBufferPtr) {
+    AHardwareBuffer* hardwareBuffer = (AHardwareBuffer*)hardwareBufferPtr;
+    if (hardwareBuffer) {
+        AHardwareBuffer_release(hardwareBuffer);
+    }
+}
+
+JNIEXPORT jint JNICALL
+Java_com_winlator_cmod_renderer_GPUImage_unlockHardwareBuffer(JNIEnv *env, jobject obj, jlong hardwareBufferPtr) {
+    AHardwareBuffer *hardwareBuffer = (AHardwareBuffer *)hardwareBufferPtr;
+    if (!hardwareBuffer) return -1;
+
+    int fenceFd = -1;
+    if (AHardwareBuffer_unlock(hardwareBuffer, &fenceFd) != 0) return -1;
+    return (jint)fenceFd;
+}
+
+JNIEXPORT void JNICALL
+Java_com_winlator_cmod_renderer_GPUImage_unlockHardwareBufferForRelease(JNIEnv *env, jobject obj, jlong hardwareBufferPtr) {
+    AHardwareBuffer *hardwareBuffer = (AHardwareBuffer *)hardwareBufferPtr;
+    if (hardwareBuffer) AHardwareBuffer_unlock(hardwareBuffer, NULL);
+}
+
+// JNI method to lock a hardware buffer
+JNIEXPORT jobject JNICALL
+Java_com_winlator_cmod_renderer_GPUImage_lockHardwareBuffer(JNIEnv *env, jobject obj, jlong hardwareBufferPtr) {
+    AHardwareBuffer* hardwareBuffer = (AHardwareBuffer*)hardwareBufferPtr;
+    if (!hardwareBuffer) {
+        printf("Invalid AHardwareBuffer pointer\n");
+        return NULL;
+    }
+    
+    void *virtualAddr;
+    if (AHardwareBuffer_lock(hardwareBuffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &virtualAddr) != 0) {
+        printf("Failed to lock AHardwareBuffer\n");
+        return NULL;
+    }
+
+    AHardwareBuffer_Desc buffDesc;
+    AHardwareBuffer_describe(hardwareBuffer, &buffDesc);
+
+    jclass cls = (*env)->GetObjectClass(env, obj);
+    if (cls == NULL) {
+        printf("Failed to get Java class reference\n");
+        AHardwareBuffer_unlock(hardwareBuffer, NULL);
+        return NULL;
+    }
+
+    jmethodID setStride = (*env)->GetMethodID(env, cls, "setStride", "(S)V");
+    if (setStride == NULL) {
+        printf("Failed to get setStride method ID\n");
+        AHardwareBuffer_unlock(hardwareBuffer, NULL);
+        return NULL;
+    }
+    (*env)->CallVoidMethod(env, obj, setStride, (jshort)buffDesc.stride);
+
+    jlong size = buffDesc.stride * buffDesc.height * 4;
+    jobject buffer = (*env)->NewDirectByteBuffer(env, virtualAddr, size);
+    if (buffer == NULL) {
+        printf("Failed to create Java ByteBuffer\n");
+        AHardwareBuffer_unlock(hardwareBuffer, NULL);
+    }
+
+    return buffer;
+}
+
+// Binds an AHardwareBuffer to an existing GL texture on the calling thread's current EGL
+// context. GPUImage.allocateTexture() uses this on the EGL/DisplayX path; without it the
+// AHB-backed drawable had no GL texture and any code calling it hit an UnsatisfiedLinkError.
+JNIEXPORT jlong JNICALL
+Java_com_winlator_cmod_renderer_GPUImage_createImageKHR(JNIEnv *env, jobject obj, jlong hardwareBufferPtr, jint textureId) {
+    if (!hardwareBufferPtr) return 0;
+    AHardwareBuffer *hardwareBuffer = (AHardwareBuffer *)hardwareBufferPtr;
+    // No acquire here: the GPUImage object already owns the buffer, and the EGLImage takes its
+    // own reference until destroyImageKHR(). An extra acquire would leak one reference per rebind.
+    while (glGetError() != GL_NO_ERROR) {}
+
+    EGLClientBuffer clientBuffer = eglGetNativeClientBufferANDROID(hardwareBuffer);
+    if (!clientBuffer) {
+        printf("createImageKHR: eglGetNativeClientBufferANDROID failed");
+        return 0;
+    }
+    EGLDisplay display = eglGetCurrentDisplay();
+    if (display == EGL_NO_DISPLAY) display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (display == EGL_NO_DISPLAY) {
+        printf("createImageKHR: no EGL display");
+        return 0;
+    }
+    const EGLint attribs[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+    EGLImageKHR image = eglCreateImageKHR(display, EGL_NO_CONTEXT,
+            EGL_NATIVE_BUFFER_ANDROID, clientBuffer, attribs);
+    if (!image) {
+        printf("createImageKHR: eglCreateImageKHR failed (0x%x)", eglGetError());
+        return 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, (GLuint)textureId);
+    glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+    return (jlong)image;
+}
+
+JNIEXPORT void JNICALL
+Java_com_winlator_cmod_renderer_GPUImage_destroyImageKHR(JNIEnv *env, jobject obj, jlong imageKHRPtr) {
+    if (!imageKHRPtr) return;
+    EGLDisplay display = eglGetCurrentDisplay();
+    if (display == EGL_NO_DISPLAY) display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (display != EGL_NO_DISPLAY) eglDestroyImageKHR(display, (EGLImageKHR)imageKHRPtr);
+}

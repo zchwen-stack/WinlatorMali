@@ -1,0 +1,34 @@
+*.iml
+.gradle
+local.properties
+**/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+
+# Build outputs & APKs
+*.apk
+*.aab
+*.dm
+*.ap_
+*.dex
+output-metadata.json
+/app/antutu/
+/app/standard/
+/app/ludashi/
+/app/pubg/
+/app/build/
+build/
+bin/
+
+# Keystores & signing keys
+/keystore/
+*.jks
+*.keystore
+*.key
+*.p12
+*.pem
+
