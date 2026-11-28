@@ -219,6 +219,7 @@ public:
     // real target BEFORE the copy, so no swapchain image ever leaves PRESENT_SRC (on Mali the
     // two layout transitions per output were a large share of the chain's GPU time).
     VkRenderPass fgOverlayPassTarget = VK_NULL_HANDLE;
+    bool         suboptimalRecreated = false;   // one SUBOPTIMAL recreate per swapchain lifetime
     bool         fgCursorOnOutputs = false;
     // Scene transform of the frame being generated, for the cursor overlay on its outputs.
     float        fgOx = 0, fgOy = 0, fgSx = 1, fgSy = 1, fgCw = 1, fgCh = 1;

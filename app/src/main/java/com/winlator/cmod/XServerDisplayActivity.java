@@ -1729,14 +1729,31 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
      * was most of the wait before the X screen appeared. A missing required file forces the
      * extraction again, so a partial install cannot hide behind the stamp.
      */
+    /** Uncompressed length of an asset (0 when unknown); part of the install stamp identity. */
+    private long assetLength(String assetName) {
+        try (android.content.res.AssetFileDescriptor afd = getAssets().openFd(assetName)) {
+            return afd.getLength();
+        } catch (Exception compressed) {
+            long n = 0;
+            try (java.io.InputStream in = getAssets().open(assetName)) {
+                byte[] buf = new byte[1 << 16];
+                for (int r; (r = in.read(buf)) > 0; ) n += r;
+            } catch (Exception ignored) { return 0; }
+            return n;
+        }
+    }
+
     private boolean extractArchiveOnce(String tag, String assetName, File internal, boolean assetFirst,
                                        File rootDir, String requiredPath, OnExtractFileListener listener) {
         File stampsDir = new File(rootDir, ".install_stamps");
         if (!stampsDir.isDirectory() && !stampsDir.mkdirs()) return false;
         File stampFile = new File(stampsDir, tag);
         boolean useAsset = assetFirst || internal == null || !internal.exists();
+        // The stamp must change when the APK's archive changes: a driver package updated between
+        // two builds with the same versionCode (panvk-26.3.1.tzst replaced) was never unpacked
+        // again, so the new driver "did not enable" and no extracted .so could be found.
         String identity = useAsset
-                ? "asset:" + AppUtils.getVersionCode(this) + ":" + assetName
+                ? "asset:" + AppUtils.getVersionCode(this) + ":" + assetName + ":" + assetLength(assetName)
                 : "file:" + internal.getAbsolutePath() + ":" + internal.length() + ":" + internal.lastModified();
         boolean required = requiredPath == null || new File(rootDir, requiredPath).exists();
         if (required && stampFile.isFile()) {
@@ -3728,8 +3745,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         String driverFile = "graphics_driver/" + (Container.isSupportedGraphicsDriver(graphicsDriver) && !panvkWrapperMode ? driverAssetId : Container.DEFAULT_GRAPHICS_DRIVER) + ".tzst";
 
         File internalDriverFile = new File(getFilesDir(), driverFile);
-        extractArchiveOnce("driver_" + driverFile.replace('/', '_'), driverFile, internalDriverFile,
-                false, rootDir, null, skipMacMetadata);
+        // The driver's main library is the proof the package was really unpacked; without this
+        // check a deleted/half-extracted payload kept its "installed" stamp forever.
+        String driverRequired = panVK ? "usr/lib/libvulkan_panfrost.so" : "usr/lib/libvulkan_wrapper.so";
+        boolean driverOk = extractArchiveOnce("driver_" + driverFile.replace('/', '_'), driverFile, internalDriverFile,
+                false, rootDir, driverRequired, skipMacMetadata);
+        Log.i("GraphicsDriverExtraction", "driver package " + driverFile + " deployed=" + driverOk
+                + " (" + driverRequired + " present=" + new File(rootDir, driverRequired).exists() + ")");
+        if (!new File(rootDir, driverRequired).exists())
+            Log.e("GraphicsDriverExtraction", "DRIVER NOT DEPLOYED: " + driverRequired + " missing under " + rootDir);
 
         // Standalone PanVK (ported from zenithblue-oss/WinlatorMali): no BCn layer, no
         // adrenotools, no wrapper and no WRAPPER_* settings; only the Mesa WSI options apply.

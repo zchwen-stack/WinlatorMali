@@ -2457,7 +2457,11 @@ void VulkanRendererContext::renderFrame() {
         cacheTexturesReady && !hasCurUpload && (filterMode == 0 || filterMode == 1) && postFXMode == 0 && stretchMode == 0;
     // A secondary scene buffer keeps cursor motion out of the scene cache key.
     // Hidden cursors keep the existing complete-primary replay fast path.
-    const bool splitCursor = cacheEligible && curVis && cursorImg != VK_NULL_HANDLE && cursorDS != VK_NULL_HANDLE;
+    // RC29: the split-cursor secondary (scene secondary + cursor secondary executed inside one
+    // render pass) crashed in the Mali driver's vkCmdEndRenderPass after ~2 min of play on both
+    // the wrapper and the system driver (null deref, libGLES_mali called from recordCmdBuf).
+    // Keep the scene cache, but record everything inline in the primary: no CmdExecuteCommands.
+    const bool splitCursor = false;
     nativeSceneCommand = VK_NULL_HANDLE;
     nativeSceneReplay = false;
     NativeCommandKey commandKey;
@@ -2624,8 +2628,11 @@ void VulkanRendererContext::renderFrame() {
     // skipping" report. Only OUT_OF_DATE / SURFACE_LOST always recreate; SUBOPTIMAL recreates
     // once, and is ignored when the swapchain was just created (it would loop).
     bool recreateSwapchain = res==VK_ERROR_OUT_OF_DATE_KHR || res==VK_ERROR_SURFACE_LOST_KHR;
-    if (res==VK_SUBOPTIMAL_KHR &&
-        std::chrono::steady_clock::now() - swapchainCreatedAt > std::chrono::milliseconds(500))
+    // A WSI that reports SUBOPTIMAL for a pre-rotated extent does so on every present; a
+    // time-based rule then tore the swapchain (and every command buffer / framebuffer / cache
+    // entry) down every 500 ms for as long as the game ran. Recreate once per swapchain; if the
+    // driver still says SUBOPTIMAL, live with it - the image is on screen.
+    if (res==VK_SUBOPTIMAL_KHR && !suboptimalRecreated)
         recreateSwapchain = true;
     const bool firstPresented = res==VK_SUCCESS || res==VK_SUBOPTIMAL_KHR;
     // The first present is output 0 = generated frame 0; the loop below counts outputs 1..n-1.
@@ -2638,8 +2645,7 @@ void VulkanRendererContext::renderFrame() {
         const VkResult result=vk_.QueuePresentKHR(graphicsQueue,&pi);
         if (result==VK_ERROR_OUT_OF_DATE_KHR || result==VK_ERROR_SURFACE_LOST_KHR)
             recreateSwapchain=true;
-        else if (result==VK_SUBOPTIMAL_KHR &&
-                 std::chrono::steady_clock::now() - swapchainCreatedAt > std::chrono::milliseconds(500))
+        else if (result==VK_SUBOPTIMAL_KHR && !suboptimalRecreated)
             recreateSwapchain=true;   // see the SUBOPTIMAL note at the first present
         const bool queued=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
         return queued;
@@ -2749,6 +2755,7 @@ void VulkanRendererContext::renderFrame() {
     }
 
     if (recreateSwapchain) {
+        if (res==VK_SUBOPTIMAL_KHR) suboptimalRecreated = true;
         fbResized.store(true);
         dirtyCV.notify_one();
     }
