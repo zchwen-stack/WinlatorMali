@@ -10,6 +10,10 @@
             android:id="@+id/main_menu_input_controls"
             android:title="@string/input_controls" />
         <item
+            android:icon="@drawable/icon_input_controls"
+            android:id="@+id/main_menu_toggle_controls_mode"
+            android:title="@string/toggle_controls_mode" />
+        <item
             android:icon="@drawable/ic_mouse"
             android:id="@+id/main_menu_mouse_settings"
             android:title="@string/mouse_settings" />
@@ -33,14 +37,6 @@
             android:icon="@drawable/icon_cpu"
             android:id="@+id/main_menu_performance"
             android:title="@string/performance" />
-        <item
-            android:icon="@drawable/icon_debug"
-            android:id="@+id/main_menu_logs"
-            android:title="@string/logs" />
-        <item
-            android:icon="@drawable/icon_debug"
-            android:id="@+id/main_menu_black_screen_diag"
-            android:title="黑屏诊断抓取（X11 显示层 + Wine 全量日志）" />
         <item
             android:icon="@drawable/icon_exit"
             android:id="@+id/main_menu_exit"

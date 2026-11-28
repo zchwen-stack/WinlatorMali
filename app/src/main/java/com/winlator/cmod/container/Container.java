@@ -42,7 +42,7 @@ public class Container {
         return (mode + 1) % (FULLSCREEN_INTEGER + 1);
     }
 
-    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 WINEESYNC=1 DXVK_HUD=devinfo,fps,memory,gpuload,version,api PULSE_LATENCY_MSEC=40 WRAPPER_NO_PATCH_OPCONSTCOMP=1 GLADIO_NO_ERROR=1";
+    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 WINEESYNC=1 DXVK_HUD=devinfo,fps,memory,gpuload,version,api VKD3D_HUD=developer,fps,memory,gpuload,version,api PULSE_LATENCY_MSEC=40 WRAPPER_NO_PATCH_OPCONSTCOMP=1 GLADIO_NO_ERROR=1";
     public static final String DEFAULT_SCREEN_SIZE = "1280x720";
     public static final String DEFAULT_GRAPHICS_DRIVER = "wrapper";
     // Vulkan wrapper builds, each in assets/graphics_driver/<id>.tzst: the current unified build plus the ones the
@@ -107,15 +107,6 @@ public class Container {
         THUMBSTICK_UP, THUMBSTICK_DOWN, THUMBSTICK_LEFT, THUMBSTICK_RIGHT
     }
     public static final String DEFAULT_DISPLAY_DRIVER = "opengl";
-    /**
-     * Display backend that runs the session through the embedded Wayland compositor
-     * (bannerwayland) instead of the Java X server: Wine's winewayland.drv connects to the
-     * compositor's socket and its dmabufs are presented on the SurfaceView. Needs a Wine layer
-     * that ships winewayland.so (Proton 11 Wayland builds); the launcher checks that and falls
-     * back to X11 with a message when it is missing.
-     */
-    public static final String DISPLAY_BACKEND_WAYLAND = "wayland";
-
     public static boolean isSupportedGraphicsDriver(String graphicsDriver) {
         return graphicsDriver != null && (java.util.Arrays.asList(WRAPPER_DRIVERS).contains(graphicsDriver) || isPanVK(graphicsDriver));
     }
@@ -477,9 +468,8 @@ public class Container {
                 return "displayx";
             case "vulkan":
                 return "vulkan";
-            case DISPLAY_BACKEND_WAYLAND:
-                // The Wayland entry is no longer offered in the container settings; a container
-                // saved with it heals to the native X11 path.
+            case "wayland":
+                // Wayland was removed in REMAKE-RC9; a container saved with it heals to the X11 path.
                 return DEFAULT_DISPLAY_DRIVER;
             default:
                 return driver;

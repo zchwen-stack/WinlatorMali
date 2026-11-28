@@ -95,8 +95,8 @@ android {
         // We’re preserving Winlator’s request to keep targetSdkVersion at 28
         targetSdkVersion 28
 
-        versionCode 76
-        versionName "remake-rc8"
+        versionCode 77
+        versionName "REMAKE-RC9-Stable"
 
         // External native build from Winlator
         externalNativeBuild {

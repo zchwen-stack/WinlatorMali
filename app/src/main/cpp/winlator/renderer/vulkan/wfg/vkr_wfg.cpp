@@ -112,3 +112,11 @@ void vkr_wfg_forget_targets(VkrWfg* engine) {
     engine->capture = true;
     engine->realFrames = 0;
 }
+
+int vkr_wfg_status(const VkrWfg* engine, uint32_t* levels, uint32_t* flow_min_side,
+                   uint32_t* width, uint32_t* height) {
+    if (!engine) return -1;
+    const int status = vkr_dis_status(engine->dis, levels, flow_min_side, width, height);
+    if (status == 1 && !engine->prepared) return 0;
+    return status;
+}

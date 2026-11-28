@@ -54,6 +54,8 @@ struct VkTable {
     PFN_vkAllocateMemory AllocateMemory;
     PFN_vkFreeMemory FreeMemory;
     PFN_vkMapMemory MapMemory;
+    PFN_vkUnmapMemory UnmapMemory;
+    PFN_vkCmdCopyImageToBuffer CmdCopyImageToBuffer;
     PFN_vkFlushMappedMemoryRanges FlushMappedMemoryRanges;
     PFN_vkBindBufferMemory BindBufferMemory;
     PFN_vkBindImageMemory BindImageMemory;
@@ -117,6 +119,9 @@ struct VkTable {
 #define RLOG(...) do { if (verboseLog) __android_log_print(ANDROID_LOG_DEBUG,WLOG_TAG,__VA_ARGS__); } while (0)
 #define RLOG_E(...) __android_log_print(ANDROID_LOG_ERROR,WLOG_TAG,__VA_ARGS__)
 #define FGLOG_E(...) __android_log_print(ANDROID_LOG_ERROR,WLOG_TAG,__VA_ARGS__)
+// Frame-generation diagnostics are INFO and unconditional: the X++ renderer runs with
+// verboseLog off, so RLOG lines never reached logcat there.
+#define FGLOG_I(...) __android_log_print(ANDROID_LOG_INFO,WLOG_TAG,__VA_ARGS__)
 
 #include <vulkan/vulkan_android.h>
 #include <android/hardware_buffer.h>
@@ -127,6 +132,7 @@ struct VkTable {
 #include <algorithm>
 #include <utility>
 #include <thread>
+#include <chrono>
 #include <atomic>
 #include <mutex>
 #include <shared_mutex>
@@ -206,6 +212,48 @@ public:
     bool nativeDiagnosticsEnabled{};
     NativeVulkanMetrics nativeMetrics;
     VkRenderPass nativeNoClearPass = VK_NULL_HANDLE;
+    // Cursor overlay on frame-generation outputs: the cursor is kept out of the DIS source
+    // (no interpolated/ghost cursor) and drawn on every presented image instead.
+    VkRenderPass fgOverlayPass = VK_NULL_HANDLE;
+    // Same pass for our own GENERAL-layout targets: the cursor is drawn into the generated /
+    // real target BEFORE the copy, so no swapchain image ever leaves PRESENT_SRC (on Mali the
+    // two layout transitions per output were a large share of the chain's GPU time).
+    VkRenderPass fgOverlayPassTarget = VK_NULL_HANDLE;
+    bool         fgCursorOnOutputs = false;
+    // Scene transform of the frame being generated, for the cursor overlay on its outputs.
+    float        fgOx = 0, fgOy = 0, fgSx = 1, fgSy = 1, fgCw = 1, fgCh = 1;
+    short        fgCurHotX = 0, fgCurHotY = 0, fgCurW = 0, fgCurH = 0;
+    short        fgPtrX = 0, fgPtrY = 0;       // pointer sampled once per chain (no sub-chain jitter)
+    float        fgRotCosR = 1, fgRotSinR = 0;
+    // Pixel probe: every 60 chains a 4x4 centre block of generated frame 0 is read back next to
+    // the real frame's, so "the engine did not write on this driver" is a log line, not a guess.
+    VkBuffer     fgProbeBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory fgProbeMemory = VK_NULL_HANDLE;
+    VkCommandBuffer fgProbeCmd = VK_NULL_HANDLE;
+    VkFence      fgProbeFence = VK_NULL_HANDLE;
+    bool         fgProbeFailed = false;
+    uint64_t     fgProbeDue = 30;
+    bool         fgEngineVerified = false;   // probe saw a written output since the last rebuild
+    // GPU segment profile of the main submit (ms, EMA): composite, pre-fill, DIS process, DIS
+    // generate, first-output copy/overlay. Separates our own cost from the game's GPU contention.
+    VkQueryPool  fgProfilePool = VK_NULL_HANDLE;
+    float        fgSeg[5] = {0, 0, 0, 0, 0};
+    void fgProfileBegin(VkCommandBuffer cb);
+    void fgProfileTs(VkCommandBuffer cb, uint32_t idx);
+    void fgProfileReadback(uint32_t slot);
+    int          fgProbeLastDiff = -1, fgProbeLastMax = -1;   // last probe summary (status line)
+    // GPU-cost governor: EMA of the time the chain waited for its own main submit (composite +
+    // DIS passes) and the flow-side step the engine is currently limited to.
+    float        fgGpuWaitMs = 0;
+    uint32_t     fgFlowIdx = 0;            // index into fgFlowSides (0 = the user's full setting)
+    uint32_t     fgFitWindows = 0;
+    std::atomic<bool> frameGenSuppressed{false};   // GPU-contention guard: real frames only
+    uint32_t     fgSuppressHold = 10;              // windows (2 s each) to stay off before a retry
+    uint32_t     fgSuppressedWindows = 0, fgHoldWindows = 0, fgStableWindows = 0;
+    static constexpr uint32_t fgFlowSides[4] = {360, 252, 180, 128};
+    void applyFlowSideGovernor(double srcFps);
+    void probeGeneratedFrame();
+    bool useFrameGenerationProbeTargets() const;
     void reportNativeMetrics();
     void prepareNativeGpuTiming(uint32_t slot);
     void beginNativeGpuTiming(VkCommandBuffer cb);
@@ -277,6 +325,15 @@ public:
     float getFrameGenerationLatencyMs() const {
         return frameGenLatencyMs.load(std::memory_order_relaxed);
     }
+    // True while the chain is really inserting in-betweens (one was generated in the last
+    // 250 ms). A scene without new game content must not be presented on its own then: the
+    // newest real frame would reach the screen before its own in-betweens (B, mid(A,B), B).
+    bool hasSwapchain() const { return swapchain != VK_NULL_HANDLE && surface != VK_NULL_HANDLE; }
+    bool isFrameGenerationProducing() const {
+        const auto t = frameGenLastGenAt.load(std::memory_order_relaxed);
+        return t != std::chrono::steady_clock::time_point{} &&
+               std::chrono::steady_clock::now() - t < std::chrono::milliseconds(250);
+    }
     std::vector<int> getSupportedPresentModes() const;
     VkExtent2D getSwapchainExtent() const { return swapchainExt; }
 
@@ -321,6 +378,9 @@ private:
         uint32_t width = 0;
         uint32_t height = 0;
     };
+    void drawFrameGenCursorOverlay(VkCommandBuffer cb, VkFramebuffer fb, uint32_t width, uint32_t height,
+                                   VkRenderPass pass);
+    void overlayFrameGenCursorOnTarget(VkCommandBuffer cb, const FrameGenTarget& target);
 
     struct RenderEntry { int64_t id; int x, y; };
     struct DrawEntry {
@@ -490,6 +550,24 @@ public:
     std::atomic<uint64_t> frameGenSourceFrames{0};
     std::atomic<uint64_t> frameGenSourceArrivalNs{0};
     std::atomic<float>    frameGenLatencyMs{0};
+    // Present-queue guard (the Java Vulkan renderer's rule): FIFO shows one image per vblank,
+    // so the queue is modelled as the time everything presented so far will have been shown.
+    // While more than one refresh is already waiting, this draw leaves out a generated frame.
+    uint64_t              fgQueueEndNs{0};
+    uint64_t              fgTrimmed{0};
+    uint32_t              fgGuardLog{0};
+    // 2-second status: acquire wait / chain wall time (ms, EMA) and counters since the last line.
+    float                 fgAcquireWaitMs{0};
+    float                 fgChainMs{0};
+    uint64_t              fgChains{0};
+    uint64_t              fgLastStatGenFrames{0};
+    uint64_t              fgLastStatTrimmed{0};
+    uint64_t              fgLastStatSource{0};
+    std::chrono::steady_clock::time_point fgLastStatAt{};
+    std::atomic<std::chrono::steady_clock::time_point> frameGenLastGenAt{};
+    // When the current swapchain was created: VK_SUBOPTIMAL_KHR right after a creation is the
+    // pre-rotation size mismatch Mesa's Android WSI reports on every present, not a resize.
+    std::chrono::steady_clock::time_point swapchainCreatedAt{};
     std::atomic<uint64_t> frameGenGeneratedFrames{0};
 
     VkSampler        sampler    = VK_NULL_HANDLE;

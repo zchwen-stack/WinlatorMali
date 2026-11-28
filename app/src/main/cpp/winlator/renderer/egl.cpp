@@ -598,12 +598,7 @@ EGLBoolean EGLRenderer::drawFrame() {
                     captureFrame("gen", float(p));
                     presentAt(fgNextPresent);
                     eglSwapBuffers(display, surface);
-                    // Measured at the present, once per generated frame: the last in-between of a
-                    // pair reports the whole span from the real frame's arrival to the last
-                    // generated frame on screen. It moves with the multiplier, the target rate and
-                    // GPU backlog, unlike the old ready-time read that only saw the pacing step.
                     frameGen.markGeneratedPresented();
-                    fgStatLatencyMs = frameGen.latencyMs();
                     fgNextPresent += step;
                     fgShownFrames++;
                 }
@@ -620,8 +615,11 @@ EGLBoolean EGLRenderer::drawFrame() {
                     return EGL_TRUE;
                 }
                 if (failed || p <= 1.0 + snap) {
-                    // This real frame's turn.
+                    // This real frame's turn. The HUD's latency is what the player feels: how long
+                    // this newest game frame waited for its slot behind the in-betweens (one display
+                    // period when the chain is on time), not the whole span since its arrival.
                     schedule(0);
+                    fgStatLatencyMs = frameGen.realFrameLatencyMs();
                     realPresentAt = fgNextPresent;
                     fgNextPresent += step;
                     fgPhase = failed ? r : p + r - 1.0;

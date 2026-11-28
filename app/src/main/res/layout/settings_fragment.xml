@@ -931,119 +931,13 @@
                             android:layout_marginTop="8dp"
                             android:text="@string/import_lossless_dll" />
 
-                    <!-- Logs & Diagnostics -->
-                    <TextView
-                        android:id="@+id/TVLogs"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/logs"
-                        android:textStyle="bold"
-                        android:textSize="14sp"
-                        android:textColor="?attr/colorAccent"
-                        android:layout_marginBottom="8dp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bordered_panel_dark"
-                        android:padding="14dp"
-                        android:orientation="vertical"
-                        android:layout_marginBottom="16dp">
-
-                        <CheckBox
-                            android:id="@+id/CBEnableWineDebug"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/enable_wine_debug" />
-
-                        <HorizontalScrollView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginVertical="6dp">
-
-                            <LinearLayout
-                                android:id="@+id/LLWineDebugChannels"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:orientation="horizontal"
-                                android:padding="2dp" />
-                        </HorizontalScrollView>
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="?android:attr/listDivider"
-                            android:layout_marginVertical="6dp" />
-
-                        <CheckBox
-                            android:id="@+id/CBEnableBox64Logs"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/enable_box64_logs" />
-
-                        <CheckBox
+                    <!-- CN download boost (kept; the log panel around it was removed) -->
+                    <CheckBox
                             android:id="@+id/CBDownloadBoost"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="下载加速（国内镜像）"
                             android:checked="true" />
-
-                        <CheckBox
-                            android:id="@+id/CBEnablePanVKContainerLog"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="启用 PanVK 容器日志（每次启动清空重记）" />
-
-                        <Button
-                            android:id="@+id/BTExportPanVKLog"
-                            style="?android:attr/buttonBarButtonStyle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="导出驱动诊断日志" />
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="?android:attr/listDivider"
-                            android:layout_marginVertical="8dp" />
-
-                        <TextView
-                            android:id="@+id/TVShizukuStatus"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Shizuku：检测中…"
-                            android:textSize="12sp"
-                            android:paddingBottom="6dp" />
-
-                        <Button
-                            android:id="@+id/BTShizukuGrant"
-                            style="?android:attr/buttonBarButtonStyle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="授权 Shizuku（抓全量日志需要）" />
-
-                        <Button
-                            android:id="@+id/BTCaptureFullLog"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:text="一键抓取全量日志并导出" />
-
-                        <CheckBox
-                            android:id="@+id/CBFullWineDebug"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="完整 Wine 日志（WINEDEBUG=+all，下次启动生效）" />
-
-                        <Button
-                            android:id="@+id/BTCaptureX11Layer"
-                            style="?android:attr/buttonBarButtonStyle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="抓取 X11 显示层（截图 + SurfaceFlinger + 窗口树）" />
-                    </LinearLayout>
 
                     <!-- Recovery / Reinstall Imagefs -->
                     <TextView

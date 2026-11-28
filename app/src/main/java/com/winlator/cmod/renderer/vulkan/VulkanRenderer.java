@@ -136,6 +136,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private native boolean nativeLsfgSupported(long handle);
     private native String nativeLsfgCapsReason(long handle);
     private native int nativeFrameGenProblem(long handle);
+    private native String nativeFrameGenReason(long handle);
     private native void nativeSetFrameGenArmed(long handle, boolean armed, int multiplier);
     private native void nativeSetLsfgCachePath(long handle, String path);
     private native void nativeSetFrameGenTuning(long handle, float flowScale, float refreshHz,
@@ -1148,6 +1149,13 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             if (nativeHandle != 0) return nativeFrameGenProblem(nativeHandle);
         }
         return FG_PROBLEM_UNKNOWN;
+    }
+
+    /** Why frame generation cannot run (driver gate / engine start failure); "" when fine. */
+    public String getFrameGenReason() {
+        synchronized (lock) {
+            return nativeHandle == 0 ? "" : nativeFrameGenReason(nativeHandle);
+        }
     }
 
     /** Human-readable verdict, naming the first gate that failed. */

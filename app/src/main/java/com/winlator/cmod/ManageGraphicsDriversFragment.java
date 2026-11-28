@@ -359,13 +359,13 @@ public class ManageGraphicsDriversFragment extends Fragment {
         if (requestCode == MainActivity.OPEN_FILE_REQUEST_CODE && resultCode == Activity.RESULT_OK && data != null) {
             Uri uri = data.getData();
             String fileName = FileUtils.getUriFileName(getContext(), uri);
-            if (fileName != null && fileName.equals(selectedDriverFile)) {
-                String message = getString(R.string.update_driver_confirm, selectedDriverFile);
-                ContentDialog.confirm(getContext(), message, () -> updateDriver(uri));
-            } else {
-                String errorMsg = fileName != null ? getString(R.string.driver_file_mismatch, fileName, selectedDriverFile) : getString(R.string.unable_to_determine_filename);
-                AppUtils.showToast(getContext(), errorMsg);
-            }
+            // Any file name is accepted: the package is unpacked and rewritten into the canonical
+            // layout for the selected slot (see GraphicsDriverPackageInstaller), so a PanVK build
+            // published under another name installs exactly like the bundled one.
+            String message = fileName != null && !fileName.equals(selectedDriverFile)
+                    ? getString(R.string.update_driver_confirm_anyname, fileName, selectedDriverFile)
+                    : getString(R.string.update_driver_confirm, selectedDriverFile);
+            ContentDialog.confirm(getContext(), message, () -> updateDriver(uri));
         }
     }
 
@@ -400,33 +400,25 @@ public class ManageGraphicsDriversFragment extends Fragment {
     private void updateDriver(Uri uri) {
         final PreloaderDialog preloaderDialog = new PreloaderDialog(getActivity());
         preloaderDialog.showOnUiThread(R.string.updating_system_files);
+        final android.content.Context ctx = getContext();
+        final String slot = selectedDriverFile;
 
         new Thread(() -> {
-            try {
-                File internalDriversDir = new File(getContext().getFilesDir(), "graphics_driver");
-                if (!internalDriversDir.exists()) internalDriversDir.mkdirs();
-
-                File finalFile = new File(internalDriversDir, selectedDriverFile);
-                try (InputStream inputStream = getContext().getContentResolver().openInputStream(uri);
-                     FileOutputStream outputStream = new FileOutputStream(finalFile)) {
-                    byte[] buffer = new byte[StreamUtils.BUFFER_SIZE];
-                    int length;
-                    while ((length = inputStream.read(buffer)) > 0) {
-                        outputStream.write(buffer, 0, length);
-                    }
+            // Unpacks the picked archive whatever its name/layout and rewrites it into the
+            // canonical layout of the selected slot (foreign PanVK builds included).
+            final com.winlator.cmod.contents.GraphicsDriverPackageInstaller.Result result =
+                    com.winlator.cmod.contents.GraphicsDriverPackageInstaller.install(ctx, uri, slot);
+            if (getActivity() == null) return;
+            getActivity().runOnUiThread(() -> {
+                preloaderDialog.closeOnUiThread();
+                if (result.ok) {
+                    AppUtils.showToast(getContext(), result.message
+                            + (result.version != null ? "  版本: " + result.version : ""));
+                } else {
+                    AppUtils.showToast(getContext(), getString(R.string.driver_update_failed) + " " + result.message);
                 }
-
-                getActivity().runOnUiThread(() -> {
-                    preloaderDialog.closeOnUiThread();
-                    AppUtils.showToast(getContext(), R.string.driver_updated_success);
-                    loadDrivers();
-                });
-            } catch (Exception e) {
-                getActivity().runOnUiThread(() -> {
-                    preloaderDialog.closeOnUiThread();
-                    AppUtils.showToast(getContext(), R.string.driver_update_failed);
-                });
-            }
+                loadDrivers();
+            });
         }).start();
     }
 }

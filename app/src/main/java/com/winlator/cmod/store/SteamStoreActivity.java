@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.MotionEvent;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.text.InputType;
@@ -227,6 +228,13 @@ public final class SteamStoreActivity extends AppCompatActivity
     private RecyclerView promotionCarousel;
     private Runnable promotionAutoSlide;
     private RecyclerView.OnScrollListener promotionScrollListener;
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        // Comfortable click on every tappable control of the main UI (REMAKE-RC9 TV-style UI).
+        com.winlator.cmod.core.UiSounds.onTouch(this, event);
+        return super.dispatchTouchEvent(event);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -3417,8 +3425,13 @@ public final class SteamStoreActivity extends AppCompatActivity
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
-                    gameExeWin = windowsPathForImageFs(exeFile);
-                    Log.i("SteamStoreActivity", "Real Steam local exe: " + gameExeWin);
+                    // Ludashi path adaptation: link the game into Z:\steam\steamapps\common
+                    // and hand the agent a path under that marker; the imagefs path is the fallback.
+                    String libraryWin = SteamPaths.libraryLaunchPath(this, entry.steamAppId,
+                            dir.getName(), dir, exeFile);
+                    gameExeWin = libraryWin != null ? libraryWin : windowsPathForImageFs(exeFile);
+                    Log.i("SteamStoreActivity", "Real Steam local exe: " + gameExeWin
+                            + (libraryWin != null ? " (steamapps/common link)" : " (imagefs path)"));
                 } catch (Exception exeError) {
                     Log.w("SteamStoreActivity", "Real Steam 本地 exe 解析失败", exeError);
                     Toast.makeText(this, "Real Steam 准备失败：" + exeError.getMessage(),
@@ -3881,6 +3894,70 @@ public final class SteamStoreActivity extends AppCompatActivity
     }
 
     private void writeGameShortcut(SteamGame game, File executable, Container container) {
+        // Ludashi path adaptation first: C:\LudashiGames\<appid> is a prefix symlink to the game
+        // directory, so the Exec line is short, ASCII and on C: without staging copies or
+        // renamed executables. The imagefs path stays as the fallback when symlinks are refused.
+        try {
+            File ludashiRoot = new File(game.installedPath).getCanonicalFile();
+            String ludashiWin = SteamPaths.directLaunchPath(container, game.appId, ludashiRoot, executable);
+            String ludashiCwd = SteamPaths.directWorkingDirectory(this, container, game.appId, ludashiRoot, executable);
+            if (ludashiWin != null && ludashiCwd != null) {
+                writeGameShortcutAt(game, executable, container, ludashiWin, ludashiCwd);
+                return;
+            }
+            Log.w("SteamStoreActivity", "LudashiGames link unavailable, falling back to the imagefs path");
+        } catch (IOException e) {
+            Log.w("SteamStoreActivity", "Ludashi path adaptation failed: " + e.getMessage());
+        }
+        writeGameShortcutImageFs(game, executable, container);
+    }
+
+    /** Writes the desktop shortcut for an already-resolved Windows path and working directory. */
+    private void writeGameShortcutAt(SteamGame game, File executable, Container container,
+                                     String windowsPath, String workingDirectory) {
+        try {
+            File desktopDirectory = container.getDesktopDir();
+            if (!desktopDirectory.exists() && !desktopDirectory.mkdirs()) {
+                throw new IOException("无法创建容器桌面目录。");
+            }
+            String baseName = safeFileName(game.name);
+            String shortcutName = baseName;
+            for (int suffix = 2; new File(desktopDirectory, shortcutName + ".desktop").exists(); suffix++) {
+                shortcutName = baseName + " (" + suffix + ")";
+            }
+            File desktopFile = new File(desktopDirectory, shortcutName + ".desktop");
+            try (java.io.PrintWriter writer = new java.io.PrintWriter(
+                    new java.io.FileWriter(desktopFile))) {
+                writer.println("[Desktop Entry]");
+                writer.println("Name=" + shortcutName);
+                writer.println("Exec=wine \"" + windowsPath + "\"");
+                writer.println("Type=Application");
+                writer.println("Path=" + workingDirectory);
+                writer.println("Icon=" + shortcutName);
+                writer.println("container_id:" + container.id);
+                writer.println();
+                writer.println("[Extra Data]");
+                writer.println("steam_id=" + game.appId);
+                writer.println("steamAppId=" + game.appId);
+                writer.println("coverArtSelectionPending=1");
+            }
+            File iconDirectory = container.getIconsDir(64);
+            if (!iconDirectory.exists() && !iconDirectory.mkdirs()) {
+                Log.w("SteamStoreActivity", "无法创建容器图标目录：" + iconDirectory);
+            } else {
+                ExeIconExtractor.extractAsync(executable,
+                        new File(iconDirectory, shortcutName + ".png"), false, null);
+            }
+            Toast.makeText(this, "快捷方式已添加到 " + container.getName()
+                    + "。到「快捷方式」中点击即可在该容器内直接运行。",
+                    Toast.LENGTH_LONG).show();
+        } catch (IOException e) {
+            Toast.makeText(this, "无法创建快捷方式：" + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void writeGameShortcutImageFs(SteamGame game, File executable, Container container) {
         try {
             executable = stageAsciiLaunchExe(executable);
             File imageFsRoot = ImageFs.find(this).getRootDir().getAbsoluteFile();

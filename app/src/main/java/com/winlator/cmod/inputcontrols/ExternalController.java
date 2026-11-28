@@ -169,11 +169,38 @@ public class ExternalController {
         return obj instanceof ExternalController ? ((ExternalController)obj).id.equals(this.id) : super.equals(obj);
     }
 
+    // Right-stick axis pair of this device: -1 until probed. Most pads report the right stick on
+    // AXIS_Z/AXIS_RZ, but the kernel's hid-nintendo driver (Switch Pro / Joy-Con) reports it on
+    // ABS_RX/ABS_RY, which Android hands out as AXIS_RX/AXIS_RY - reading Z/RZ there left the
+    // right stick dead in every game.
+    private int rightStickAxisX = -1, rightStickAxisY = -1;
+
+    private void resolveRightStickAxes(MotionEvent event) {
+        if (rightStickAxisX != -1) return;
+        InputDevice device = InputDevice.getDevice(getDeviceId());
+        rightStickAxisX = MotionEvent.AXIS_Z;
+        rightStickAxisY = MotionEvent.AXIS_RZ;
+        if (device != null) {
+            boolean hasZ = device.getMotionRange(MotionEvent.AXIS_Z) != null
+                    || device.getMotionRange(MotionEvent.AXIS_RZ) != null;
+            boolean hasRX = device.getMotionRange(MotionEvent.AXIS_RX) != null
+                    || device.getMotionRange(MotionEvent.AXIS_RY) != null;
+            // Prefer the pair the device really reports; Z/RZ stays the default when both exist.
+            if (hasRX && !hasZ) {
+                rightStickAxisX = MotionEvent.AXIS_RX;
+                rightStickAxisY = MotionEvent.AXIS_RY;
+            }
+        }
+        android.util.Log.i("ExternalController", "right stick axes for " + getName()
+                + ": " + (rightStickAxisX == MotionEvent.AXIS_RX ? "RX/RY" : "Z/RZ"));
+    }
+
     private void processJoystickInput(MotionEvent event, int historyPos) {
+        resolveRightStickAxes(event);
         state.thumbLX = getCenteredAxis(event, MotionEvent.AXIS_X, historyPos);
         state.thumbLY = getCenteredAxis(event, MotionEvent.AXIS_Y, historyPos);
-        state.thumbRX = getCenteredAxis(event, MotionEvent.AXIS_Z, historyPos);
-        state.thumbRY = getCenteredAxis(event, MotionEvent.AXIS_RZ, historyPos);
+        state.thumbRX = getCenteredAxis(event, rightStickAxisX, historyPos);
+        state.thumbRY = getCenteredAxis(event, rightStickAxisY, historyPos);
 
         if (historyPos == -1) {
             float axisX = getCenteredAxis(event, MotionEvent.AXIS_HAT_X, historyPos);
@@ -362,9 +389,34 @@ public class ExternalController {
     }
 
 
+    /** Nintendo (Switch Pro / Joy-Con) pads report the Nintendo face-button layout as Xbox codes. */
+    public boolean isNintendoController() {
+        InputDevice device = InputDevice.getDevice(getDeviceId());
+        return device != null && device.getVendorId() == 0x057E;
+    }
+
+    /**
+     * Switch Pro optimisation: the kernel's hid-nintendo driver labels the face buttons the
+     * Nintendo way (BTN_SOUTH = B, BTN_EAST = A, BTN_WEST = Y, BTN_NORTH = X), so Android hands
+     * out KEYCODE_BUTTON_A for the physical B and so on. Every binding in this app (and every
+     * XInput/DS4-style game) expects the Xbox convention (A bottom, B right, X left, Y top), so
+     * the face buttons are swapped for Nintendo pads before the lookup. Sticks, triggers,
+     * bumpers, dpad, Select/Plus and the capture button keep their meaning.
+     */
+    private int normalizeNintendoKeyCode(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_BUTTON_A: return KeyEvent.KEYCODE_BUTTON_B;
+            case KeyEvent.KEYCODE_BUTTON_B: return KeyEvent.KEYCODE_BUTTON_A;
+            case KeyEvent.KEYCODE_BUTTON_X: return KeyEvent.KEYCODE_BUTTON_Y;
+            case KeyEvent.KEYCODE_BUTTON_Y: return KeyEvent.KEYCODE_BUTTON_X;
+            default: return keyCode;
+        }
+    }
+
     public boolean updateStateFromKeyEvent(KeyEvent event) {
         boolean pressed = event.getAction() == KeyEvent.ACTION_DOWN;
         int keyCode = event.getKeyCode();
+        if (isNintendoController()) keyCode = normalizeNintendoKeyCode(keyCode);
         int buttonIdx = getButtonIdxByKeyCode(keyCode);
         if (buttonIdx != -1) {
             if (buttonIdx == IDX_BUTTON_L2) {

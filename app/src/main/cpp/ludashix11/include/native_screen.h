@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include "native_renderer_config.h"
 #include <condition_variable>
 #include <chrono>
@@ -134,6 +135,10 @@ public:
     virtual void Options(bool fullscreen, bool cursor, int fps, float refresh, float zoom) = 0;
     virtual void VisualOptions(const NativeVisualOptions&) {}
     virtual NativeVisualState VisualState() const { return {}; }
+    /* Frames whose game content actually changed (cursor/HUD-only redraws excluded): the
+     * HUD's fps source for the Vulkan compositor, where Present and external-frame paths
+     * both reach HudFrame() and doubled the count. */
+    virtual u64 ContentFrames() const { return 0; }
 };
 std::unique_ptr<NativeRenderer> CreateNativeRenderer(u16 width, u16 height, bool validation = false, const NativeRendererConfig& config = {});
 
@@ -222,6 +227,7 @@ public:
     void StartupDrawableUpdated(Drawable* drawable);
     u32 HudWindow() const { return hudWindow; }
     u64 HudFrames() const { return hudFrames; }
+    u64 HudContentFrames() const { return hudContentFrames.load(std::memory_order_relaxed); }
     bool HasStartupContent() const { return startupContent.load(std::memory_order_relaxed); }
 private:
     std::atomic<bool> startupContent{false};
@@ -232,6 +238,7 @@ private:
     bool hudEnabled{};
     u32 hudWindow{};
     u64 hudFrames{};
+    std::atomic<u64> hudContentFrames{};
     s32 hudEngineAtom{-1}, hudGpuAtom{-1};
     u32 hudAtomCount{};
     // Only the pending scene needs an index for pixmap replacement. GPU frames

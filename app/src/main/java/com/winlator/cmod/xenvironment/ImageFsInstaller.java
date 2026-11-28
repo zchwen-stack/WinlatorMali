@@ -30,29 +30,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public abstract class ImageFsInstaller {
 
-    /**
-     * Wayland client runtime for winewayland.so (unixlib). The imagefs ships libxkbcommon but not
-     * libwayland-client/libwayland-egl; without them dlopen(winewayland.so) fails on its NEEDED
-     * entries and Wine never connects to the embedded compositor (black screen, no client).
-     * Versioned by file presence: no imagefs reinstall needed.
-     */
-    public static void installWaylandLibsIfNeeded(Context context) {
-        try {
-            ImageFs imageFs = ImageFs.find(context);
-            File libDir = imageFs.getLibDir();
-            File client = new File(libDir, "libwayland-client.so");
-            File egl = new File(libDir, "libwayland-egl.so");
-            if (client.isFile() && egl.isFile()) return;
-            if (!libDir.exists()) libDir.mkdirs();
-            boolean ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context,
-                    "wayland-libs.tzst", libDir);
-            Log.i("ImageFsInstaller", "Wayland client libs " + (ok ? "installed" : "FAILED to install")
-                    + " into " + libDir);
-        } catch (Exception e) {
-            Log.e("ImageFsInstaller", "installWaylandLibsIfNeeded failed: " + e.getMessage());
-        }
-    }
-
     public static final byte LATEST_VERSION = 21;
     private static final AtomicBoolean isInstalling = new AtomicBoolean(false);
 

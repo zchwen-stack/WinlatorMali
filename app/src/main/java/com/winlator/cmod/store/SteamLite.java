@@ -308,8 +308,15 @@ final class SteamLite {
         }
         String specName = app.appId + ".spec";
         File spec = new File(container.getRootDir(), ".wine/drive_c/" + specName);
-        String gameExeWin = "Z:\\steam\\steamapps\\common\\" + app.installDirName + "\\"
-                + relativeExe.replace('/', '\\');
+        // Ludashi path adaptation: the game directory is linked into the Steam library
+        // (steamapps/common/<installdir>) and the spec carries that path, so the agent's
+        // manifest staging always finds its marker even for a library outside Z:\steam.
+        String gameExeWin = SteamPaths.libraryLaunchPath(context, app.appId, app.installDirName,
+                app.installDir, guessed);
+        if (gameExeWin == null) {
+            gameExeWin = "Z:\\steam\\steamapps\\common\\" + app.installDirName + "\\"
+                    + relativeExe.replace('/', '\\');
+        }
         if (!FileUtils.writeString(spec, gameExeWin + "\n" + app.appId + "\n")) {
             lastError = "无法写入 " + specName;
             return null;

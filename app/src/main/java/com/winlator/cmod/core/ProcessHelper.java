@@ -21,14 +21,6 @@ public abstract class ProcessHelper {
     private static final ArrayList<Callback<String>> debugCallbacks = new ArrayList<>();
 
     /**
-     * Mirror the guest's stdout/stderr into {@link #guestTail} and logcat even when the debug dialog
-     * is closed. Off for normal play (the streams go to /dev/null); the Wayland launch path turns it
-     * on, because "wine never opened a window" is only ever explained by one or two lines on stderr
-     * (a missing winewayland.drv, a failed wl_display_connect) and nothing else records them.
-     */
-    public static volatile boolean captureGuestOutput = false;
-
-    /**
      * The tail of the guest's own output (wine + the Windows program). When a session hangs before drawing
      * anything, this is the only place that says why - wine with WINEDEBUG=err+all stays silent unless something
      * actually failed, and the session log on disk is filtered down to graphics keywords.
@@ -170,7 +162,7 @@ public abstract class ProcessHelper {
             ProcessBuilder pb = new ProcessBuilder(splitCommand);
             pb.directory(workingDir);
             pb.environment().putAll(EnvironmentManager.getEnvVars());
-            if (debugCallbacks.isEmpty() && !captureGuestOutput) {
+            if (debugCallbacks.isEmpty()) {
                 File null_file = new File("/dev/null");
                 pb.redirectError(null_file);
                 pb.redirectOutput(null_file);
@@ -185,7 +177,7 @@ public abstract class ProcessHelper {
             pidField.setAccessible(false);
             Log.d("ProcessHelper", "Process started with pid: " + pid);
 
-            if (!debugCallbacks.isEmpty() || captureGuestOutput) {
+            if (!debugCallbacks.isEmpty()) {
                 createDebugThread(process.getInputStream());
                 createDebugThread(process.getErrorStream());
             }

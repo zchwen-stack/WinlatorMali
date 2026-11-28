@@ -122,6 +122,14 @@ public class GraphicsEnhancementsDialog extends ContentDialog {
         llWinFgSettings = findViewById(R.id.LLWinFgSettings);
         sFrameGenModel = findViewById(R.id.SFrameGenModel);
         sbFrameGenFlowScale = findViewById(R.id.SBFrameGenFlowScale);
+        // X++ EGL renderer: WFG has no Vulkan context there, so the whole frame-generation
+        // section is hidden instead of offering a switch that cannot do anything.
+        if (activity != null && activity.isXppEglSession()) {
+            for (View v : new View[]{tvFrameGenTitle, cbFrameGen, llFrameGenEngine, llFrameGenMode,
+                    llFrameGenQuality, llFrameGenMultiplier, llWinFgSettings, tvFrameGenEngineHint}) {
+                if (v != null) v.setVisibility(View.GONE);
+            }
+        }
         llPresetStrength = findViewById(R.id.LLPresetStrength);
         sbPresetStrength = findViewById(R.id.SBPresetStrength);
         sSharpenMode = findViewById(R.id.SSharpenMode);
@@ -489,7 +497,25 @@ public class GraphicsEnhancementsDialog extends ContentDialog {
         XServerView xServerView = activity.getXServerView();
         boolean vulkan = xServerView != null && xServerView.isVulkanRendererActive();
         String message;
-        if (!vulkan) {
+        if (activity.isNativeX11Session()) {
+            message = "<b>帧生成（WFG · Ludashi 引擎）</b><br/>" +
+                    "X++ 显示服务器使用的插帧引擎：在游戏自身两帧之间依据双向光流生成新帧，让画面比实际渲染更流畅。" +
+                    "由 X++ 的 Vulkan 呈现链路承载，中间帧与真实帧在同一个交换链里按 vblank 顺序上屏。<br/><br/>" +
+                    "<b>倍率：</b>每个游戏帧生成的中间帧数。倍率会按面板自动钳制：60 Hz 面板 2x、90 Hz 3x、120 Hz 4x，" +
+                    "因为屏幕每秒只能显示刷新率那么多帧，更高的倍率只会让队列溢出变成跳帧。<br/>" +
+                    "<b>流光强度：</b>对应运动补偿力度，越高越平滑，GPU 开销越大。<br/><br/>" +
+                    "<b>启动时自动做的事：</b><br/>" +
+                    "- 游戏帧率自动锁到 刷新率 ÷ 倍率（60 Hz 2x 即 30 fps），关闭帧生成后恢复你原来的上限；" +
+                    "你手动设的上限若高于这个预算会被夹到预算内。<br/>" +
+                    "- 给 Surface 投票最高刷新率（60 → 120 Hz），让 2x 有位置显示。<br/>" +
+                    "- 只在画面真的有新内容时插帧：光标移动、GIF 光标、HUD 刷新不会触发中间帧，也不会插在帧序列中间。<br/><br/>" +
+                    "<b>HUD：</b><i>显示帧率 · 游戏帧率×倍率 · 延迟</i>。延迟是最新游戏帧等待上屏的时间，链路正常时约 1 个显示周期。<br/><br/>" +
+                    "<b>要求与限制：</b><br/>" +
+                    "- 引擎需要游戏帧率 ≥ 24 fps 且低于面板刷新率，低于 24 时自动停止插帧直出。<br/>" +
+                    "- 需要自定义 Vulkan 驱动支持 STORAGE 用途的交换链；不支持时自动走复制路径（已在 Mali 上验证）。<br/>" +
+                    "- 增加约一个显示周期的输入延迟。<br/><br/>" +
+                    "<b>最佳效果：</b>把游戏锁在稳定帧率（30 fps 配 2x），稳定输入才有均匀输出。";
+        } else if (!vulkan) {
             message = "<b>帧生成（ZeroFG）</b><br/>" +
                     "在游戏自身两帧之间依据画面运动生成新帧，让画面比实际渲染更流畅。<br/><br/>" +
                     "<b>模式：</b><br/>" +

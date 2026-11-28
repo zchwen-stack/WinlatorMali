@@ -33,6 +33,17 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
     private String frameGenEngine = "lsfg";
     private int frameGenMultiplier = 2, frameGenTargetRate = -1, frameGenFlowScale = 70;
     private float frameGenRefresh = 60f;
+    // Upper bound for the frame-generation refresh vote (0 = none): set when the game cannot
+    // hold refresh/multiplier at the highest mode, so the output fills a lower mode evenly.
+    private float frameGenRefreshCap = 0f;
+    private int frameGenLowRatePolls = 0;
+    public synchronized void setFrameGenRefreshCap(float hz) {
+        float next = hz > 1f ? hz : 0f;
+        if (next == frameGenRefreshCap) return;
+        frameGenRefreshCap = next;
+        votedSurface = null; votedRate = 0f;
+        updateOptions();
+    }
     // The rate the display actually runs this window at (not the panel's highest mode): frame
     // generation is paced to it, so a 120 Hz panel granting 60 Hz must not be targeted as 120.
     private volatile float displayRefresh = 60f;
@@ -219,6 +230,7 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
     }
 
     public boolean isVulkanBackend() { return backend == 0; }
+    public boolean isEGLBackend() { return backend == 1; }
     public String getBackendName() { return backend == 2 ? "DisplayX" : backend == 1 ? "EGL" : "Vulkan"; }
     public synchronized void setReadyCallback(Runnable callback) { readyCallback = callback; if (ready) callback.run(); }
     /** Re-applies display options: used after arming frame generation so the refresh-rate vote follows. */
@@ -277,8 +289,13 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
                 // is armed, even if the user did not enable the global high-refresh option.
                 if ((highRefreshRate || frameGenRequested) &&
                         mode.getPhysicalWidth() == current.getPhysicalWidth() &&
-                        mode.getPhysicalHeight() == current.getPhysicalHeight())
+                        mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                    // With a cap, take the highest mode that fits it (output rate = game rate x
+                    // multiplier fits that mode evenly instead of leaving vblanks empty).
+                    if (frameGenRequested && frameGenRefreshCap > 1f && mode.getRefreshRate() > frameGenRefreshCap + 1f)
+                        continue;
                     requested = Math.max(requested, mode.getRefreshRate());
+                }
             }
         }
         // Honor the existing High refresh rate mode setting. With it disabled,

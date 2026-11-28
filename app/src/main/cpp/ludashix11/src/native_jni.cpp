@@ -265,7 +265,9 @@ extern "C" JNIEXPORT jobjectArray JNICALL JNI_NAME(nativeHudSnapshot)(JNIEnv* en
         auto* window = r && r->GetType() == xorg::XResourceType::Window ? r->As<xorg::Window>() : nullptr;
         for (auto* w = window; w; w = w->GetParent()) if (!w->IsMapped()) { window = nullptr; break; }
         values[0] = std::to_string(window ? window->id : 0);
-        values[1] = std::to_string(screen.HudFrames());
+        // Real game frames (content changed) for the HUD; the event count only as a fallback.
+        const auto content = screen.HudContentFrames();
+        values[1] = std::to_string(content ? content : screen.HudFrames());
         const char* names[] = {"_MESA_DRV_ENGINE_NAME", "_MESA_DRV_GPU_NAME"};
         for (int i = 0; window && i < 2; ++i) {
             auto atom = xorg::Atom::GetID(names[i]);

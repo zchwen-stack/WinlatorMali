@@ -391,7 +391,7 @@ public class InputControlsView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
-        if (mouseMoveTimer != null) mouseMoveTimer.cancel();
+        if (mouseMoveTimer != null) { mouseMoveTimer.cancel(); mouseMoveTimer = null; }
         synchronized(keyPressures) {
             for (Map.Entry<Binding, Boolean> entry : keyStates.entrySet()) {
                 if (entry.getValue()) xServer.injectKeyRelease(entry.getKey().keycode);
@@ -402,12 +402,24 @@ public class InputControlsView extends View {
         super.onDetachedFromWindow();
     }
 
-    private void createMouseMoveTimer() {
+    /**
+     * Virtual-controls overhead (REMAKE-RC9): the 60 Hz input timer used to run for the whole
+     * session, waking the CPU 60 times a second and taking the key lock even with nothing
+     * happening. It now stops itself after {@link #IDLE_TICKS_BEFORE_STOP} quiet ticks (no stick
+     * offset, no residual velocity, no held key) and is recreated by the next touch event
+     * through the same callers that create it today.
+     */
+    private static final int IDLE_TICKS_BEFORE_STOP = 30;
+    private int idleTicks = 0;
+
+    private synchronized void createMouseMoveTimer() {
         final WinHandler winHandler = xServer != null ? xServer.getWinHandler() : null;
         if (mouseMoveTimer == null && profile != null && winHandler != null) {
             final float cursorSpeed = profile.getCursorSpeed();
-            mouseMoveTimer = new Timer();
-            mouseMoveTimer.schedule(new TimerTask() {
+            idleTicks = 0;
+            final Timer timer = new Timer(true);
+            mouseMoveTimer = timer;
+            timer.schedule(new TimerTask() {
                 private float velocityX = 0;
                 private float velocityY = 0;
                 private static final float ACCELERATION = 0.2f;
@@ -415,6 +427,23 @@ public class InputControlsView extends View {
 
                 @Override
                 public void run() {
+                    boolean active = mouseMoveOffset.x != 0 || mouseMoveOffset.y != 0 || velocityX != 0 || velocityY != 0;
+                    synchronized (keyPressures) {
+                        active |= !keyPressures.isEmpty() || !keyStates.isEmpty();
+                    }
+                    if (!active) {
+                        // Quiet for half a second: park the thread until the next touch wakes it.
+                        if (++idleTicks >= IDLE_TICKS_BEFORE_STOP) {
+                            synchronized (InputControlsView.this) {
+                                if (mouseMoveTimer == timer) {
+                                    mouseMoveTimer = null;
+                                    timer.cancel();
+                                }
+                            }
+                        }
+                        return;
+                    }
+                    idleTicks = 0;
                     if (mouseMoveOffset.x != 0 || mouseMoveOffset.y != 0 || velocityX != 0 || velocityY != 0) {
                         velocityX += (mouseMoveOffset.x - velocityX) * ACCELERATION;
                         velocityY += (mouseMoveOffset.y - velocityY) * ACCELERATION;

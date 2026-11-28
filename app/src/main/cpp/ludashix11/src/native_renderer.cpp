@@ -46,7 +46,16 @@ public:
                 throw;
             }
             context->setPresentMode(static_cast<VkPresentModeKHR>(rendererConfig.presentMode));
+            appliedPresentMode = static_cast<VkPresentModeKHR>(rendererConfig.presentMode);
             context->setSwapRB(rendererConfig.swapRB);
+        } else if (window && !context->surfaceDetached.load() && context->window == window &&
+                   context->hasSwapchain()) {
+            // (a dead swapchain - surface lost, recreate failed - must re-attach even for the
+            // same window, otherwise the screen stays black after a display-mode switch)
+            // surfaceChanged re-delivered for the surface we already present on (format or frame
+            // rate vote: the RC13 log showed a reattach every time the refresh vote changed,
+            // each one a swapchain teardown = flash + dropped frames). Nothing to re-attach;
+            // a real size change goes through onSurfaceResized below.
         } else {
             if (!context->surfaceDetached.load()) context->detachSurface();
             bool attached = context->reattachSurface(window);
@@ -75,9 +84,23 @@ public:
         wfgSelected = options.frameGenEngine == 1;
         context->setFrameGenerationEngine(options.frameGenEngine);
         const int target = options.targetRate == -1 ? int(std::round(options.refresh)) : options.targetRate;
-        context->configureFrameGeneration(options.frameGen && context->isFrameGenerationSupported(), options.frameGenCache.c_str(),
+        const bool fgArmed = options.frameGen && context->isFrameGenerationSupported();
+        // Bannerulator's present-mode rule (the Java Vulkan renderer has always applied it, the
+        // X++ Vulkan renderer did not): the frame-generation chain submits the real frame and its
+        // generated in-betweens together and relies on FIFO to scan them out on consecutive
+        // vblanks. Under mailbox only the newest queued image survives, so generated frames were
+        // dropped unevenly — the WFG flicker and stutter on the X++ Vulkan renderer. FIFO while
+        // multiplying, the configured mode otherwise.
+        const VkPresentModeKHR wanted = fgArmed ? VK_PRESENT_MODE_FIFO_KHR
+            : static_cast<VkPresentModeKHR>(rendererConfig.presentMode);
+        if (wanted != appliedPresentMode) {
+            context->setPresentMode(wanted);
+            appliedPresentMode = wanted;
+        }
+        context->configureFrameGeneration(fgArmed, options.frameGenCache.c_str(),
             options.multiplier, target, options.flowScale, options.refresh);
     }
+    u64 ContentFrames() const override { return contentSourceFrames.load(std::memory_order_relaxed); }
     NativeVisualState VisualState() const override {
         if (!context || context->surfaceDetached.load()) return {};
         return {true, context->isFrameGenerationSupported(), context->isFrameGenerationEnabled(),
@@ -151,8 +174,36 @@ public:
         // Never enter renderFrame's slot wait while the prior submission is still
         // running. Let the producer continue and retain the last valid scene.
         if (!ReadyToDraw()) return false;
-        if (context->isFrameGenerationEnabled())
-            context->setFrameGenerationSourceCount(frame.frameGenSourceFrames);
+        {
+            // X++ counted EVERY presented scene as a frame-generation source: a cursor patch, a
+            // GIF cursor tick or a HUD-only redraw while the game itself ran at the capped rate.
+            // WFG's pacer then believed the game was presenting far faster than it was, planned
+            // generations for identical pictures, and the FIFO queue overflowed - the X++ Vulkan
+            // WFG flicker and stutter. Only a scene whose drawable content actually changed is a
+            // source now (cursor excluded), so the pacer sees the real game rate.
+            // The same count feeds the FPS HUD (always, not only under frame generation):
+            // HudFrame() fires for the Present ticket and the external frame of one game frame.
+            u64 fingerprint = 0x9E3779B97F4A7C15ull;
+            for (const auto& e : frame.entries) {
+                u64 v = (u64)(uintptr_t)e.drawable.get();
+                v = (v << 1) ^ (e.revision * 0xBF58476D1CE4E5B9ull);
+                fingerprint ^= v + 0x9E3779B97F4A7C15ull + (fingerprint << 6) + (fingerprint >> 2);
+            }
+            const bool newContent = fingerprint != lastContentFingerprint;
+            if (newContent) {
+                lastContentFingerprint = fingerprint;
+                contentSourceFrames.fetch_add(1, std::memory_order_relaxed);
+            }
+            if (context->isFrameGenerationEnabled()) {
+                // Cursor move, GIF cursor tick or HUD-only redraw while the chain is inserting
+                // in-betweens: presenting it on its own puts the newest real frame on screen BEFORE
+                // its own in-betweens - B, mid(A,B), B - which is the flicker "like frame skipping".
+                // Keep the last image; the cursor rides with the next chain. Once the game is still
+                // (no generation for 250 ms) such scenes present again so menus stay responsive.
+                if (!newContent && context->isFrameGenerationProducing()) return false;
+                context->setFrameGenerationSourceCount(contentSourceFrames.load(std::memory_order_relaxed));
+            }
+        }
         const uint32_t slot = context->currentFrame;
         struct Binding {
             LudashiRenderer* renderer;
@@ -165,7 +216,7 @@ public:
             if (*b.latch) (*b.latch)(*b.frame);
             b.renderer->UpdateScene(*b.frame);
             if (b.renderer->wfgSelected && b.renderer->context->isFrameGenerationEnabled())
-                b.renderer->context->setFrameGenerationSourceCount(b.frame->frameGenSourceFrames);
+                b.renderer->context->setFrameGenerationSourceCount(b.renderer->contentSourceFrames.load(std::memory_order_relaxed));
         };
         struct ClearBinding {
             VulkanRendererContext* context;
@@ -184,6 +235,13 @@ public:
     }
 private:
     bool wfgSelected{};
+    // Scene fingerprint of the last draw that carried new game content, and the count of such
+    // draws: what WFG's pacer sees as the game's frame rate.
+    u64 lastContentFingerprint{};
+    std::atomic<u64> contentSourceFrames{};
+    // Present mode currently requested from the context (rendererConfig.presentMode unless the
+    // frame-generation FIFO rule below overrides it).
+    VkPresentModeKHR appliedPresentMode{VK_PRESENT_MODE_FIFO_KHR};
     void UpdateScene(const NativeFrame& frame) {
         ids.clear(); xs.clear(); ys.clear();
         ids.reserve(frame.entries.size()); xs.reserve(frame.entries.size()); ys.reserve(frame.entries.size());

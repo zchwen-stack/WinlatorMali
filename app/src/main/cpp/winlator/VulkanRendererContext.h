@@ -318,6 +318,8 @@ public:
     // -1 not known yet (caps not probed), 0 fine, 1 this driver lacks what the
     // engine needs (lsfgCaps().reason says which gate), 2 the engine failed to start.
     int frameGenProblem() const;
+    // Human-readable reason for frameGenProblem() 1/2 (driver gate or engine start failure), "" when fine.
+    std::string frameGenReason() const;
     // Path to the SPIR-V cache built from the user's Lossless.dll. Setting it
     // drops any existing engine so the next armed frame rebuilds from it.
     void setLsfgCachePath(const char* path);

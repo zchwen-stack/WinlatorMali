@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.MotionEvent;
 import android.os.Environment;
 import android.provider.Settings;
 import android.text.Html;
@@ -65,6 +66,13 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     private ContainerManager containerManager;
     private boolean isDarkMode;
 
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        // Comfortable click on every tappable control of the main UI (REMAKE-RC9 TV-style UI).
+        com.winlator.cmod.core.UiSounds.onTouch(this, event);
+        return super.dispatchTouchEvent(event);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -131,7 +139,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             navigationView.setCheckedItem(R.id.main_menu_input_controls);
         } else {
             int selectedMenuItemId = intent.getIntExtra("selected_menu_item_id", 0);
-            int menuItemId = selectedMenuItemId > 0 ? selectedMenuItemId : R.id.main_menu_containers;
+            int menuItemId = selectedMenuItemId > 0 ? selectedMenuItemId : R.id.main_menu_home;
 
             setActionBarHomeIcon(R.drawable.icon_action_bar_menu);
             onNavigationItemSelected(navigationView.getMenu().findItem(menuItemId));
@@ -472,6 +480,10 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         }
 
         switch (item.getItemId()) {
+            case R.id.main_menu_home:
+                // TV-style home grid (REMAKE-RC9): the landing screen in landscape.
+                show(new TvHomeFragment(), false);
+                break;
             case R.id.main_menu_shortcuts:
                 show(new ShortcutsFragment(), false);  // Forward animation
                 break;

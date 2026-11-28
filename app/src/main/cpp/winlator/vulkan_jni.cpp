@@ -401,6 +401,13 @@ Java_com_winlator_cmod_renderer_vulkan_VulkanRenderer_nativeFrameGenProblem(JNIE
     return r ? (jint)r->frameGenProblem() : (jint)-1;
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_winlator_cmod_renderer_vulkan_VulkanRenderer_nativeFrameGenReason(JNIEnv* env, jobject, jlong handle) {
+    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
+    const std::string reason = r ? r->frameGenReason() : std::string();
+    return env->NewStringUTF(reason.c_str());
+}
+
 // --- Native LSFG frame generation: arming and tuning ------------------------
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_renderer_vulkan_VulkanRenderer_nativeSetFrameGenArmed(

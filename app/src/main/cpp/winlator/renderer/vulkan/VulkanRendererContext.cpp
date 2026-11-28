@@ -13,6 +13,7 @@
 #include "vk_dispatch.h"
 #include "lsfg/vkr_lsfg.h"
 #include "wfg/vkr_wfg.h"
+#include "wfg/wfg_quality.h"
 #include "window_vert.h"
 #include "window_frag.h"
 #include "window_sgsr_frag.h"
@@ -86,6 +87,9 @@ VulkanRendererContext::~VulkanRendererContext() {
 #ifdef LUDASHI_NATIVE_X11
     if (opaquePipeline != VK_NULL_HANDLE) vk_.DestroyPipeline(device, opaquePipeline, nullptr);
     if (nativeNoClearPass != VK_NULL_HANDLE) vk_.DestroyRenderPass(device, nativeNoClearPass, nullptr);
+    if (fgOverlayPass != VK_NULL_HANDLE) vk_.DestroyRenderPass(device, fgOverlayPass, nullptr);
+    if (fgOverlayPassTarget != VK_NULL_HANDLE) vk_.DestroyRenderPass(device, fgOverlayPassTarget, nullptr);
+    fgOverlayPassTarget = VK_NULL_HANDLE;
 #endif
     vk_.DestroyPipelineLayout(device, pipeLayout, nullptr);
     vk_.DestroyDescriptorSetLayout(device, dsLayout, nullptr);
@@ -99,6 +103,8 @@ VulkanRendererContext::~VulkanRendererContext() {
     vk_.DestroyRenderPass(device, renderPass, nullptr);
 #ifdef LUDASHI_NATIVE_X11
     if (nativeGpuQueries != VK_NULL_HANDLE) vk_.DestroyQueryPool(device, nativeGpuQueries, nullptr);
+    if (fgProfilePool != VK_NULL_HANDLE) vk_.DestroyQueryPool(device, fgProfilePool, nullptr);
+    fgProfilePool = VK_NULL_HANDLE;
 #endif
     vk_.DestroyDevice(device, nullptr);
     vk_.DestroySurfaceKHR(instance, surface, nullptr);
@@ -159,6 +165,8 @@ void VulkanRendererContext::loadDeviceDispatch() {
     LOAD_D2(AllocateMemory);
     LOAD_D2(FreeMemory);
     LOAD_D2(MapMemory);
+    LOAD_D2(UnmapMemory);
+    LOAD_D2(CmdCopyImageToBuffer);
     LOAD_D2(FlushMappedMemoryRanges);
     LOAD_D2(BindBufferMemory);
     LOAD_D2(BindImageMemory);
@@ -591,6 +599,18 @@ void VulkanRendererContext::createSwapchain() {
     // BufferQueue implementations may allow only one dequeued image.
     frameGenSwapchainStorage = wantsFrameGen && storageUsageSupported &&
                                !frameGenSwapchainStorageRejected;
+    if (frameGenSwapchainStorage) {
+        // Mali (RC24): the driver accepts STORAGE on its swapchain images, but those images are
+        // compressed/tiled and compute writes into them neither get the pre-fill safety net nor
+        // can be probed; the copy path through our own images is the one that behaves. Adreno /
+        // Turnip keep the direct path.
+        VkPhysicalDeviceProperties gpuProps{};
+        vk_.GetPhysicalDeviceProperties(physicalDevice, &gpuProps);
+        if (gpuProps.vendorID == 0x13B5u || std::strstr(gpuProps.deviceName, "Mali")) {
+            frameGenSwapchainStorage = false;
+            FGLOG_I("native-fg: Mali detected (%s) - generated frames go through the copy path", gpuProps.deviceName);
+        }
+    }
     if (frameGenSwapchainStorage) ci.imageUsage |= VK_IMAGE_USAGE_STORAGE_BIT;
     ci.imageSharingMode=VK_SHARING_MODE_EXCLUSIVE; ci.preTransform=pre;
     ci.compositeAlpha=compositeAlpha; ci.presentMode=presentMode; ci.clipped=VK_TRUE;
@@ -608,6 +628,27 @@ void VulkanRendererContext::createSwapchain() {
         newSwapchain = VK_NULL_HANDLE;
         swapchainResult = vk_.CreateSwapchainKHR(device,&ci,nullptr,&newSwapchain);
     }
+    // Pre-rotation fallback (Mali / Mesa Android WSI, RC12 log): the surface caps reported
+    // ROTATE_90 at the first creation (extent swapped to the window's portrait size, OK), but at the
+    // frame-generation recreate they reported IDENTITY with the landscape extent - and the WSI
+    // refused that with VK_ERROR_FEATURE_NOT_PRESENT, so the swapchain never came back until the
+    // surface was re-attached 30 s later (black screen, then the "jumping" restart). When the
+    // window is portrait but the logical extent is landscape, the swapchain has to be pre-rotated
+    // whatever the caps say this time: retry with ROTATE_90 and the swapped extent.
+    if (swapchainResult != VK_SUCCESS && pre == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR && window) {
+        const int winW = ANativeWindow_getWidth(window), winH = ANativeWindow_getHeight(window);
+        if (winH > winW && logicalExt.width > logicalExt.height) {
+            pre = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+            surfaceTransform = pre;
+            swapchainExt = { logicalExt.height, logicalExt.width };
+            ci.preTransform = pre;
+            ci.imageExtent = swapchainExt;
+            FGLOG_E("createSwapchain retrying pre-rotated: preTransform=0x%x extent=%ux%u",
+                    (unsigned)pre, swapchainExt.width, swapchainExt.height);
+            newSwapchain = VK_NULL_HANDLE;
+            swapchainResult = vk_.CreateSwapchainKHR(device,&ci,nullptr,&newSwapchain);
+        }
+    }
     if (swapchainResult != VK_SUCCESS) {
         FGLOG_E("createSwapchain failed result=%d requested=%d usage=0x%x "
                 "supportedUsage=0x%x images=%u min=%u max=%u extent=%ux%u",
@@ -617,6 +658,7 @@ void VulkanRendererContext::createSwapchain() {
         throw std::runtime_error("swapchain");
     }
     swapchain = newSwapchain;
+    swapchainCreatedAt = std::chrono::steady_clock::now();
     RLOG("swapchain created: %dx%d format=%d presentMode=%d compositeAlpha=%d imgCount=%u",
         swapchainExt.width,swapchainExt.height,(int)swapchainFmt,(int)presentMode,(int)compositeAlpha,imgCount);
     if (oldSwapchain!=VK_NULL_HANDLE) vk_.DestroySwapchainKHR(device,oldSwapchain,nullptr);
@@ -707,6 +749,41 @@ void VulkanRendererContext::createFrameGenRenderPass() {
     ci.pDependencies = frameGenDeps;
     if (vk_.CreateRenderPass(device, &ci, nullptr, &frameGenRenderPass) != VK_SUCCESS)
         throw std::runtime_error("framegen renderpass");
+
+    // Overlay pass for the cursor on frame-generation outputs (swapchain images, LOAD the
+    // copied/generated frame). Render-pass compatible with `renderPass`, so the swapchain
+    // framebuffers are reused.
+    att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    att.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    att.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    VkSubpassDependency overlayDeps[2]{};
+    overlayDeps[0].srcSubpass = VK_SUBPASS_EXTERNAL; overlayDeps[0].dstSubpass = 0;
+    overlayDeps[0].srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    overlayDeps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    overlayDeps[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    overlayDeps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    overlayDeps[1].srcSubpass = 0; overlayDeps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    overlayDeps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    overlayDeps[1].dstStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+    overlayDeps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    overlayDeps[1].dstAccessMask = 0;
+    ci.pDependencies = overlayDeps; ci.dependencyCount = 2;
+    if (vk_.CreateRenderPass(device, &ci, nullptr, &fgOverlayPass) != VK_SUCCESS) {
+        fgOverlayPass = VK_NULL_HANDLE;
+        RLOG_E("framegen overlay renderpass unavailable - cursor stays in the source");
+    }
+
+    // Target variant: identical attachments (framebuffer-compatible), but GENERAL -> GENERAL so
+    // the cursor can be drawn into our intermediate images before they are copied.
+    att.initialLayout = VK_IMAGE_LAYOUT_GENERAL;
+    att.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+    overlayDeps[0].srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    overlayDeps[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    overlayDeps[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    overlayDeps[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+    if (vk_.CreateRenderPass(device, &ci, nullptr, &fgOverlayPassTarget) != VK_SUCCESS) {
+        fgOverlayPassTarget = VK_NULL_HANDLE;
+    }
 }
 
 void VulkanRendererContext::createDSLayout() {
@@ -1170,6 +1247,16 @@ bool VulkanRendererContext::ensureFrameGenerationResources() {
         if (!createFrameGenTargets(count)) return false;
         vkr_wfg_forget_targets(wfg);
         frameGenPrepared = vkr_wfg_prepare(wfg, swapchainExt.width, swapchainExt.height, swapchainFmt);
+        fgEngineVerified = false;
+        {
+            // The engine's own "WFG" tag lines never reached the user's logcat filter; mirror
+            // the outcome here so "not built / unavailable on this format support" is visible.
+            uint32_t levels = 0, flowSide = 0, w = 0, h = 0;
+            const int st = vkr_wfg_status(wfg, &levels, &flowSide, &w, &h);
+            FGLOG_I("native-fg engine: %s prepared=%d levels=%u flow_side=%u built_extent=%ux%u fmt=%d",
+                    st == 2 ? "UNAVAILABLE (format/shader support)" : st == 1 ? "built" : "NOT BUILT",
+                    (int)frameGenPrepared, levels, flowSide, w, h, (int)swapchainFmt);
+        }
         return frameGenPrepared;
     }
 
@@ -1230,6 +1317,152 @@ void VulkanRendererContext::copyFrameGenTarget(VkCommandBuffer cb,
                VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 }
 
+void VulkanRendererContext::applyFlowSideGovernor(double srcFps) {
+    if (!frameGenRequested || frameGenEngine != 1 || !wfg || srcFps < 12.0) { fgFitWindows = 0; return; }
+    // The DIS cost scales with its flow side. RC23 log at flow_side=360 on a 2.5 MP surface:
+    // chains of 44-58 ms against 33-40 ms of source time = late frames = stutter and micro-
+    // flicker, and the user reported it "mostly disappears in a small window" (fewer pixels).
+    // Step the flow side down while the GPU makes the chain wait, back up when it fits again.
+    const uint32_t userSide = wfgFlowSide(static_cast<uint32_t>(std::lround(frameGenFlowScale * 100.f)));
+    uint32_t side = fgFlowSides[std::min<size_t>(fgFlowIdx, 3)];
+    if (side > userSide) side = userSide;
+    auto qualityForSide = [](uint32_t s) -> uint32_t {
+        return s <= 128 ? 45u : s <= 180 ? 60u : s <= 252 ? 85u : 100u;
+    };
+    auto apply = [&](uint32_t newSide, const char* why) {
+        std::lock_guard<std::mutex> renderLock(renderMutex);
+        vk_.DeviceWaitIdle(device);   // the rebuild destroys images/pipelines the last chain may still use
+        vkr_wfg_configure(wfg, frameGenMultiplier, frameGenTargetRate, qualityForSide(newSide), frameGenRefreshRate);
+        vkr_wfg_forget_targets(wfg);
+        vkr_wfg_prepare(wfg, swapchainExt.width, swapchainExt.height, swapchainFmt);
+        fgEngineVerified = false;
+        FGLOG_I("native-fg governor: flow_side %u -> %u (%s, gpu_wait=%.1fms src=%.1ffps)",
+                side, newSide, why, fgGpuWaitMs, srcFps);
+    };
+    FGLOG_I("native-fg gov: wait=%.1fms side=%u user=%u idx=%u src=%.1f%s", fgGpuWaitMs, side, userSide, fgFlowIdx, srcFps,
+            frameGenSuppressed.load() ? " suppressed" : "");
+    if (fgStableWindows >= 15) { fgSuppressHold = 10; fgSuppressedWindows = 0; }   // 30 s stable: backoff forgotten
+    // GPU-contention guard (Mali-G77 at 2.5 MP: the chain waited 35-52 ms per frame even at the
+    // lowest flow side - the game alone saturates the GPU). Inserting frames then only adds GPU
+    // work: late, bunched outputs read as stutter and the cursor hops. Conservative rule: when the
+    // lowest flow side still cannot fit, present real frames only (no DIS passes at all) and retry
+    // with backoff; generation engages when the device can afford it.
+    if (frameGenSuppressed.load()) {
+        if (fgGpuWaitMs < 6.0f) {
+            if (++fgFitWindows >= 3) {
+                fgFitWindows = 0; fgHoldWindows = 0;
+                frameGenSuppressed.store(false);
+                FGLOG_I("native-fg governor: GPU has headroom again (wait=%.1fms) - generation back on", fgGpuWaitMs);
+            }
+        } else {
+            fgFitWindows = 0;
+            if (++fgHoldWindows < fgSuppressHold) return;
+            fgHoldWindows = 0;
+            frameGenSuppressed.store(false);
+            FGLOG_I("native-fg governor: retrying generation after %us off (wait=%.1fms)",
+                    (unsigned)(fgSuppressHold * 2), fgGpuWaitMs);
+        }
+        return;
+    }
+    fgStableWindows = (fgGpuWaitMs < 4.0f) ? fgStableWindows + 1 : 0;
+    if (fgGpuWaitMs > 12.0f && fgFlowIdx >= 3) {
+        // Already at the lowest flow side and the GPU still cannot fit the chain: back off.
+        frameGenSuppressed.store(true);
+        fgFitWindows = 0; fgHoldWindows = 0;
+        fgSuppressedWindows++;
+        if (fgSuppressedWindows > 1 && fgSuppressHold < 60) fgSuppressHold *= 2;   // flapping: 20 s -> 40 s -> 80 s
+        FGLOG_I("native-fg governor: GPU saturated (wait=%.1fms at flow_side=%u) - generation off, retry in %us",
+                fgGpuWaitMs, side, (unsigned)(fgSuppressHold * 2));
+        fgGpuWaitMs = 0.f;
+        return;
+    }
+    if (fgGpuWaitMs > 4.0f && side > 128u && fgFlowIdx < 3) {
+        fgFlowIdx++;
+        apply(fgFlowSides[fgFlowIdx] > userSide ? userSide : fgFlowSides[fgFlowIdx], "gpu-bound");
+        fgFitWindows = 0;
+        fgGpuWaitMs = 0.f;
+        return;
+    }
+    if (fgGpuWaitMs < 1.0f && side < userSide && fgFlowIdx > 0) {
+        if (++fgFitWindows >= 3) {            // ~6 s of headroom before asking for more quality
+            fgFlowIdx--;
+            fgFitWindows = 0;
+            apply(fgFlowSides[fgFlowIdx] > userSide ? userSide : fgFlowSides[fgFlowIdx], "headroom");
+        }
+    } else {
+        fgFitWindows = 0;
+    }
+}
+
+void VulkanRendererContext::probeGeneratedFrame() {
+    if (fgProbeFailed || !useFrameGenerationProbeTargets()) return;
+    try {
+    const uint32_t bytes = 4 * 4 * 4;
+    if (fgProbeBuffer == VK_NULL_HANDLE) {
+        VkBufferCreateInfo bi{}; bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bi.size = bytes * 2; bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        if (vk_.CreateBuffer(device, &bi, nullptr, &fgProbeBuffer) != VK_SUCCESS) { fgProbeFailed = true; return; }
+        VkMemoryRequirements req{}; vk_.GetBufferMemoryRequirements(device, fgProbeBuffer, &req);
+        VkMemoryAllocateInfo ai{}; ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        ai.allocationSize = req.size;
+        ai.memoryTypeIndex = findMemType(req.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (vk_.AllocateMemory(device, &ai, nullptr, &fgProbeMemory) != VK_SUCCESS ||
+            vk_.BindBufferMemory(device, fgProbeBuffer, fgProbeMemory, 0) != VK_SUCCESS) { fgProbeFailed = true; return; }
+        VkCommandBufferAllocateInfo ci{}; ci.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        ci.commandPool = cmdPool; ci.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ci.commandBufferCount = 1;
+        if (vk_.AllocateCommandBuffers(device, &ci, &fgProbeCmd) != VK_SUCCESS) { fgProbeFailed = true; return; }
+        VkFenceCreateInfo fi{}; fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        if (vk_.CreateFence(device, &fi, nullptr, &fgProbeFence) != VK_SUCCESS) { fgProbeFailed = true; return; }
+    }
+    const FrameGenTarget& gen = frameGenTargets[MAX_FRAMES_IN_FLIGHT];
+    const FrameGenTarget& real = frameGenTargets[currentFrame];
+    if (gen.width < 8 || gen.height < 8) return;
+    const int32_t px = (int32_t)(gen.width / 2) - 2, py = (int32_t)(gen.height / 2) - 2;
+    vk_.ResetCommandBuffer(fgProbeCmd, 0);
+    VkCommandBufferBeginInfo bi{}; bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (vk_.BeginCommandBuffer(fgProbeCmd, &bi) != VK_SUCCESS) { fgProbeFailed = true; return; }
+    VkBufferImageCopy c{}; c.bufferOffset = 0; c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    c.imageOffset = {px, py, 0}; c.imageExtent = {4, 4, 1};
+    vk_.CmdCopyImageToBuffer(fgProbeCmd, gen.image, VK_IMAGE_LAYOUT_GENERAL, fgProbeBuffer, 1, &c);
+    c.bufferOffset = bytes;
+    vk_.CmdCopyImageToBuffer(fgProbeCmd, real.image, VK_IMAGE_LAYOUT_GENERAL, fgProbeBuffer, 1, &c);
+    if (vk_.EndCommandBuffer(fgProbeCmd) != VK_SUCCESS) { fgProbeFailed = true; return; }
+    vk_.ResetFences(device, 1, &fgProbeFence);
+    VkSubmitInfo si{}; si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO; si.commandBufferCount = 1; si.pCommandBuffers = &fgProbeCmd;
+    if (vk_.QueueSubmit(graphicsQueue, 1, &si, fgProbeFence) != VK_SUCCESS) { fgProbeFailed = true; return; }
+    if (vk_.WaitForFences(device, 1, &fgProbeFence, VK_TRUE, 200000000ULL) != VK_SUCCESS) return;
+    const uint8_t* data = nullptr;
+    if (vk_.MapMemory(device, fgProbeMemory, 0, VK_WHOLE_SIZE, 0, (void**)&data) != VK_SUCCESS || !data) return;
+    const uint8_t* g = data; const uint8_t* r = data + bytes;
+    int differing = 0, maxDiff = 0; uint32_t sumG = 0, sumR = 0;
+    for (int i = 0; i < (int)bytes; ++i) {
+        const int d = std::abs((int)g[i] - (int)r[i]);
+        if (d > 2) ++differing;
+        if (d > maxDiff) maxDiff = d;
+        sumG += g[i]; sumR += r[i];
+    }
+    fgProbeLastDiff = differing; fgProbeLastMax = maxDiff;
+    if (differing > 0 && !fgEngineVerified) { fgEngineVerified = true; FGLOG_I("native-fg: engine output verified - pre-fill copies off"); }
+    FGLOG_I("native-fg probe: gen=%02x%02x%02x%02x real=%02x%02x%02x%02x diff=%d/%d max=%d mean=%u/%u%s",
+            g[0], g[1], g[2], g[3], r[0], r[1], r[2], r[3], differing, (int)bytes, maxDiff,
+            sumG / bytes, sumR / bytes,
+            differing == 0 ? " identical" : "");
+    vk_.UnmapMemory(device, fgProbeMemory);
+    } catch (...) {
+        // Diagnostics must never take the renderer down: one failure disables the probe.
+        fgProbeFailed = true;
+        FGLOG_I("native-fg probe disabled after a failure");
+    }
+}
+
+bool VulkanRendererContext::useFrameGenerationProbeTargets() const {
+    return frameGenTargets.size() > MAX_FRAMES_IN_FLIGHT && frameGenTargets[MAX_FRAMES_IN_FLIGHT].image != VK_NULL_HANDLE &&
+           currentFrame < frameGenTargets.size() && frameGenTargets[currentFrame].image != VK_NULL_HANDLE;
+}
+
 void VulkanRendererContext::recordFrameGenOutputCmd(VkCommandBuffer cb,
                                                      uint32_t output,
                                                      uint32_t generatedCount,
@@ -1268,10 +1501,80 @@ void VulkanRendererContext::recordFrameGenOutputCmd(VkCommandBuffer cb,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &sourceReady);
 
+        // Cursor goes into the source target (GENERAL, ours) before the copy - never onto the
+        // swapchain image: two layout transitions per output on Mali's compressed swapchain
+        // images cost more than the copy itself.
+        if (fgCursorOnOutputs) overlayFrameGenCursorOnTarget(cb, src);
         copyFrameGenTarget(cb, src, swapchainImages[swapchainIndex]);
     }
     if (vk_.EndCommandBuffer(cb) != VK_SUCCESS)
         throw std::runtime_error("end framegen output cmdbuf");
+}
+
+void VulkanRendererContext::fgProfileBegin(VkCommandBuffer cb) {
+    if (!fgProfilePool) return;
+    vk_.CmdResetQueryPool(cb, fgProfilePool, currentFrame * 6, 6);
+    fgProfileTs(cb, 0);
+}
+
+void VulkanRendererContext::fgProfileTs(VkCommandBuffer cb, uint32_t idx) {
+    if (!fgProfilePool || idx >= 6) return;
+    vk_.CmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, fgProfilePool, currentFrame * 6 + idx);
+}
+
+void VulkanRendererContext::fgProfileReadback(uint32_t slot) {
+    if (!fgProfilePool) return;
+    uint64_t ts[6] = {0, 0, 0, 0, 0, 0};
+    if (vk_.GetQueryPoolResults(device, fgProfilePool, slot * 6, 6, sizeof(ts), ts, sizeof(uint64_t),
+                                VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+        return;
+    for (int i = 0; i < 5; ++i) {
+        const float ms = ts[i + 1] > ts[i] ? float(double(ts[i + 1] - ts[i]) * nativeTimestampPeriod / 1e6) : 0.f;
+        fgSeg[i] = fgSeg[i] * 0.8f + ms * 0.2f;
+    }
+}
+
+void VulkanRendererContext::drawFrameGenCursorOverlay(VkCommandBuffer cb, VkFramebuffer fb,
+                                                      uint32_t width, uint32_t height, VkRenderPass pass) {
+    VkClearValue clear{};
+    VkRenderPassBeginInfo bi{}; bi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    bi.renderPass = pass; bi.framebuffer = fb;
+    bi.renderArea = {{0, 0}, {width, height}}; bi.clearValueCount = 1; bi.pClearValues = &clear;
+    vk_.CmdBeginRenderPass(cb, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport vp{0, 0, (float)width, (float)height, 0.0f, 1.0f};
+    vk_.CmdSetViewport(cb, 0, 1, &vp);
+    VkRect2D sc{{0, 0}, {width, height}};
+    vk_.CmdSetScissor(cb, 0, 1, &sc);
+    vk_.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &cursorDS, 0, nullptr);
+    const int cx = std::max(0, (int)fgPtrX - fgCurHotX);
+    const int cy = std::max(0, (int)fgPtrY - fgCurHotY);
+    WindowPushConstants pc{};
+    pc.ndcX0 = (fgOx + (float)cx * fgSx) / fgCw * 2.0f - 1.0f;
+    pc.ndcY0 = (fgOy + (float)cy * fgSy) / fgCh * 2.0f - 1.0f;
+    pc.ndcX1 = (fgOx + (float)(cx + fgCurW) * fgSx) / fgCw * 2.0f - 1.0f;
+    pc.ndcY1 = (fgOy + (float)(cy + fgCurH) * fgSy) / fgCh * 2.0f - 1.0f;
+    pc.useTexAlpha = 1;
+    pc.cosR = fgRotCosR;
+    pc.sinR = fgRotSinR;
+    vk_.CmdPushConstants(cb, pipeLayout,
+        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+    vk_.CmdDraw(cb, 4, 1, 0, 0);
+    vk_.CmdEndRenderPass(cb);
+}
+
+void VulkanRendererContext::overlayFrameGenCursorOnTarget(VkCommandBuffer cb, const FrameGenTarget& target) {
+    if (fgOverlayPassTarget == VK_NULL_HANDLE || cursorDS == VK_NULL_HANDLE ||
+        target.framebuffer == VK_NULL_HANDLE) return;
+    transition(cb, target.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+               VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
+               VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    drawFrameGenCursorOverlay(cb, target.framebuffer, target.width, target.height, fgOverlayPassTarget);
+    transition(cb, target.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 }
 
 void VulkanRendererContext::transitionGeneratedSwapchainImage(VkCommandBuffer cb,
@@ -1773,6 +2076,9 @@ void VulkanRendererContext::prepareNativeGpuTiming(uint32_t slot) {
             info.queryCount = MAX_FRAMES_IN_FLIGHT * 2;
             if (vk_.CreateQueryPool(device, &info, nullptr, &nativeGpuQueries) != VK_SUCCESS)
                 nativeGpuQueries = VK_NULL_HANDLE;
+            info.queryCount = MAX_FRAMES_IN_FLIGHT * 6;
+            if (vk_.CreateQueryPool(device, &info, nullptr, &fgProfilePool) != VK_SUCCESS)
+                fgProfilePool = VK_NULL_HANDLE;
         }
         __android_log_print(ANDROID_LOG_INFO, "Winlator_NativeX11",
             "X11GpuTiming supported=%d timestamp_bits=%u period_ns=%.3f mode=nonblocking device=%s driver=%u",
@@ -1865,7 +2171,25 @@ void VulkanRendererContext::renderFrame() {
         bool ok=false;
         try{createSwapchain();createFramebuffers();createCmdBufs();imgInFlight.assign(swapchainImages.size(),VK_NULL_HANDLE);ok=true;}
         catch(const std::exception& e){
-            if (!swapchainRetryPending.exchange(true)) RLOG_E("swapchain recreate failed: %s",e.what());
+            // VK_ERROR_SURFACE_LOST_KHR (-1000000000, RC21 log): the VkSurfaceKHR itself is
+            // invalid and must be destroyed and recreated - recreating the swapchain on the
+            // lost surface fails forever. Rebuild the surface from the window we still hold
+            // (a display-mode switch keeps the same ANativeWindow) and retry once.
+            if (window && surface != VK_NULL_HANDLE) {
+                vk_.DestroySurfaceKHR(instance, surface, nullptr);
+                surface = VK_NULL_HANDLE;
+                try { createSurface(); } catch (...) { surface = VK_NULL_HANDLE; }
+            }
+            if (surface != VK_NULL_HANDLE) {
+                cleanupSwapchain();
+                try{createSwapchain();createFramebuffers();createCmdBufs();imgInFlight.assign(swapchainImages.size(),VK_NULL_HANDLE);ok=true;}
+                catch(const std::exception& e2){
+                    if (!swapchainRetryPending.exchange(true)) RLOG_E("swapchain recreate failed (surface rebuilt): %s",e2.what());
+                }
+                if (ok) RLOG("swapchain recreated on a rebuilt surface after VK_ERROR_SURFACE_LOST_KHR");
+            } else if (!swapchainRetryPending.exchange(true)) {
+                RLOG_E("swapchain recreate failed (surface lost, no window): %s",e.what());
+            }
         }
         if (ok) {
             fbResized.store(false);
@@ -1917,8 +2241,24 @@ void VulkanRendererContext::renderFrame() {
         retirePending.store(!deleteQueue.empty(),std::memory_order_release);
     }
 
-    bool useFrameGeneration = frameGenRequested && frameGenerationActive();
+    if (frameGenRequested && fgProfilePool) fgProfileReadback(currentFrame);
+    bool useFrameGeneration = frameGenRequested && frameGenerationActive() && !frameGenSuppressed.load(std::memory_order_relaxed);
     uint32_t generatedCount = 0;
+    if (useFrameGeneration && frameGenEngine == 1) {
+        // Overload check BEFORE acquiring: with three or more refreshes already queued there is
+        // nothing this draw can add that the screen has time for, and acquiring would block the
+        // compositor until the queue drains. Skip the draw; the next (newer) scene is drawn when
+        // the queue is shallower. The queue model is corrected by real acquire waits below.
+        const float hz = frameGenRefreshRate > 1.0f ? frameGenRefreshRate : 60.0f;
+        const uint64_t period = (uint64_t)(1.0e9 / hz);
+        const uint64_t nowNs = FrameGenNowNs();
+        if (fgQueueEndNs > nowNs && (fgQueueEndNs - nowNs) >= 3 * period) {
+            if ((fgGuardLog++ % 60u) == 0u)
+                FGLOG_I("native-fg guard: queue ahead=%llu periods - draw skipped",
+                     (unsigned long long)((fgQueueEndNs - nowNs) / period));
+            return;
+        }
+    }
     if (useFrameGeneration && frameGenEngine == 0) {
         vkr_lsfg_set_refresh_rate(frameGen, frameGenRefreshRate);
         generatedCount = std::min({vkr_lsfg_plan(frameGen, frameGenCapacity(),
@@ -1930,10 +2270,35 @@ void VulkanRendererContext::renderFrame() {
 #ifdef LUDASHI_NATIVE_X11
     const auto nativeAcquireStart = nativeTrace ? NativeClock::now() : NativeClock::time_point{};
 #endif
-    VkResult res=vk_.AcquireNextImageKHR(device,swapchain,UINT64_MAX,imgAvailSems[currentFrame],VK_NULL_HANDLE,&imgIdx);
+    // A finite timeout (ERL bug report #9, same as the Java renderer) so VK_TIMEOUT is reachable
+    // instead of a hang; and a real acquire that blocked proves the present queue is that full,
+    // whatever the model says - push the model up so the guard trims on the next draws until
+    // acquires stop blocking. That feedback is what keeps a FIFO chain from oscillating between
+    // "queue full -> block -> late -> flicker" and "empty -> over-generate".
+    const uint64_t acquireBeginNs = useFrameGeneration ? FrameGenNowNs() : 0;
+    VkResult res=vk_.AcquireNextImageKHR(device,swapchain,2000000000ULL,imgAvailSems[currentFrame],VK_NULL_HANDLE,&imgIdx);
 #ifdef LUDASHI_NATIVE_X11
     if (nativeTrace) nativeMetrics.RecordStage(NativeVulkanMetrics::Acquire, nativeAcquireStart);
 #endif
+    if (acquireBeginNs && (res==VK_SUCCESS || res==VK_SUBOPTIMAL_KHR)) {
+        const float hz = frameGenRefreshRate > 1.0f ? frameGenRefreshRate : 60.0f;
+        const uint64_t period = (uint64_t)(1.0e9 / hz);
+        const uint64_t nowNs = FrameGenNowNs();
+        fgAcquireWaitMs = fgAcquireWaitMs * 0.8f + float(double(nowNs - acquireBeginNs) / 1e6) * 0.2f;
+        // Three periods, not two: the guard trims at ahead >= 2 and the next draw starts a
+        // few ms later, so a correction to exactly two periods had already decayed below the
+        // threshold when it was read - the RC22 log showed acquire waits of 12 ms at 90 Hz with
+        // trimmed=0.
+        if (nowNs - acquireBeginNs > period / 2 && fgQueueEndNs < nowNs + 3 * period)
+            fgQueueEndNs = nowNs + 3 * period;
+    }
+    if (res==VK_TIMEOUT) {
+        // Queue still full after two seconds: nothing sane to present. Keep the last image and
+        // let the next draw try again; never recreate the swapchain for a timeout.
+        if ((fgGuardLog++ % 60u) == 0u) FGLOG_I("renderFrame: acquire timed out - frame skipped");
+        fgQueueEndNs = FrameGenNowNs() + 2 * (uint64_t)(1.0e9 / (frameGenRefreshRate > 1.0f ? frameGenRefreshRate : 60.0f));
+        return;
+    }
     if (res==VK_ERROR_OUT_OF_DATE_KHR||res==VK_ERROR_SURFACE_LOST_KHR){fbResized.store(true);return;}
     if (res!=VK_SUCCESS&&res!=VK_SUBOPTIMAL_KHR) return;
     if (imgIdx >= swapchainFBs.size() || imgIdx >= swapchainImages.size()) {
@@ -1993,6 +2358,24 @@ void VulkanRendererContext::renderFrame() {
                 frameGenSourceFrames.load(std::memory_order_relaxed), frameGenRefreshRate),
                 frameGenCapacity(), MAX_FRAMEGEN_GENERATIONS});
             if (!vkr_wfg_needs_history(wfg)) useFrameGeneration = false;
+        }
+        if (useFrameGeneration && generatedCount > 0) {
+            // The pacer plans from the source rate alone; it cannot see that the presents it
+            // queued are still waiting. On Mali (RC15 log: 3x planned, queue deep) the chain
+            // then blocks on acquire, the next real frame arrives late and the picture jumps.
+            // The Java Vulkan renderer's present-queue guard, applied here: FIFO scans out one
+            // image per refresh; while more than one refresh is already queued beyond the next,
+            // leave out one generated frame this draw so the queue drains instead of growing.
+            const float hz = frameGenRefreshRate > 1.0f ? frameGenRefreshRate : 60.0f;
+            const uint64_t period = (uint64_t)(1.0e9 / hz);
+            const uint64_t now = FrameGenNowNs();
+            if (fgQueueEndNs < now) fgQueueEndNs = now;
+            const uint64_t ahead = (fgQueueEndNs - now) / period;
+            if (ahead >= 2) { generatedCount--; fgTrimmed++; }
+            fgQueueEndNs += (uint64_t)(generatedCount + 1) * period;
+            if ((fgGuardLog++ % 600u) == 0u)
+                FGLOG_I("native-fg guard: ahead=%llu trimmed=%llu gens=%u",
+                        (unsigned long long)ahead, (unsigned long long)fgTrimmed, generatedCount);
         }
 
         // Pin the draw list before releasing renderMutex: removeWindow may run
@@ -2095,7 +2478,9 @@ void VulkanRendererContext::renderFrame() {
         commandKey.Add(nativeNoClearPass); commandKey.Add(swapRB);
         const auto queryPool = nativeTrace ? nativeGpuQueries : VK_NULL_HANDLE;
         commandKey.Add(queryPool);
-        const bool drawsCursor = curVis && cursorImg != VK_NULL_HANDLE && cursorDS != VK_NULL_HANDLE;
+        // Under frame generation the cursor is an overlay on every output, not part of the
+        // scene the DIS engine interpolates.
+        const bool drawsCursor = !useFrameGeneration && curVis && cursorImg != VK_NULL_HANDLE && cursorDS != VK_NULL_HANDLE;
         commandKey.Add(drawsCursor); commandKey.Add(splitCursor);
         if (drawsCursor && !splitCursor) {
             commandKey.Add(cursorImg); commandKey.Add(cursorDS);
@@ -2145,11 +2530,17 @@ void VulkanRendererContext::renderFrame() {
 #ifdef LUDASHI_NATIVE_X11
         vk_.ResetCommandBuffer(selectedCommand, 0);
 #endif
-        recordCmdBuf(selectedCommand,imgIdx,frameDraws,
-            frameAhbTransitions,framePreUpload,framePostUpload,
-            curUpload,hasCurUpload,
-            ox,oy,sx,sy,cw,ch,ptrX,ptrY,curHotX,curHotY,curW,curH,curVis,
-            effectiveScissor, generatedCount, useFrameGeneration);
+        try {
+            recordCmdBuf(selectedCommand,imgIdx,frameDraws,
+                frameAhbTransitions,framePreUpload,framePostUpload,
+                curUpload,hasCurUpload,
+                ox,oy,sx,sy,cw,ch,ptrX,ptrY,curHotX,curHotY,curW,curH,curVis,
+                effectiveScissor, generatedCount, useFrameGeneration);
+        } catch (...) {
+            // Never leave the buffer recording: the next frame could not begin it.
+            vk_.ResetCommandBuffer(selectedCommand, 0);
+            throw;
+        }
 #ifdef LUDASHI_NATIVE_X11
         if (cacheEntry) { cacheEntry->key = commandKey; cacheEntry->valid = true; }
 #endif
@@ -2225,8 +2616,19 @@ void VulkanRendererContext::renderFrame() {
     }
 #endif
 
-    bool recreateSwapchain = res==VK_ERROR_OUT_OF_DATE_KHR || res==VK_ERROR_SURFACE_LOST_KHR || res==VK_SUBOPTIMAL_KHR;
+    // VK_SUBOPTIMAL_KHR means "still shown, could be better". Mesa's Android WSI (panvk on Mali,
+    // Turnip) reports it on every present while the window size differs from the swapchain
+    // extent - which is the normal state with pre-rotation (extent swapped). Recreating on it
+    // then tore the swapchain down on every frame: a black flash per frame plus a skipped real
+    // frame (the chain breaks after the first present) - the X++ Vulkan WFG "flicker like frame
+    // skipping" report. Only OUT_OF_DATE / SURFACE_LOST always recreate; SUBOPTIMAL recreates
+    // once, and is ignored when the swapchain was just created (it would loop).
+    bool recreateSwapchain = res==VK_ERROR_OUT_OF_DATE_KHR || res==VK_ERROR_SURFACE_LOST_KHR;
+    if (res==VK_SUBOPTIMAL_KHR &&
+        std::chrono::steady_clock::now() - swapchainCreatedAt > std::chrono::milliseconds(500))
+        recreateSwapchain = true;
     const bool firstPresented = res==VK_SUCCESS || res==VK_SUBOPTIMAL_KHR;
+    // The first present is output 0 = generated frame 0; the loop below counts outputs 1..n-1.
     if (useFrameGeneration && generatedCount > 0 && firstPresented)
         frameGenGeneratedFrames.fetch_add(1, std::memory_order_relaxed);
     auto presentImage = [&](uint32_t index, VkSemaphore semaphore) -> bool {
@@ -2234,8 +2636,11 @@ void VulkanRendererContext::renderFrame() {
         pi.waitSemaphoreCount=1; pi.pWaitSemaphores=&semaphore;
         pi.swapchainCount=1; pi.pSwapchains=&swapchain; pi.pImageIndices=&index;
         const VkResult result=vk_.QueuePresentKHR(graphicsQueue,&pi);
-        if (result==VK_ERROR_OUT_OF_DATE_KHR || result==VK_ERROR_SURFACE_LOST_KHR || result==VK_SUBOPTIMAL_KHR)
+        if (result==VK_ERROR_OUT_OF_DATE_KHR || result==VK_ERROR_SURFACE_LOST_KHR)
             recreateSwapchain=true;
+        else if (result==VK_SUBOPTIMAL_KHR &&
+                 std::chrono::steady_clock::now() - swapchainCreatedAt > std::chrono::milliseconds(500))
+            recreateSwapchain=true;   // see the SUBOPTIMAL note at the first present
         const bool queued=result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR;
         return queued;
     };
@@ -2250,14 +2655,30 @@ void VulkanRendererContext::renderFrame() {
             const uint32_t slot = output - 1;
             if (!vk_.GetFenceStatus ||
                 vk_.GetFenceStatus(device, inFlightFences[currentFrame]) == VK_NOT_READY) {
+                const uint64_t waitBegin = output == 1 ? FrameGenNowNs() : 0;
                 vk_.WaitForFences(device, 1, &inFlightFences[currentFrame],
                                   VK_TRUE, UINT64_MAX);
+                if (waitBegin)
+                    fgGpuWaitMs = fgGpuWaitMs * 0.7f + float(double(FrameGenNowNs() - waitBegin) / 1e6) * 0.3f;
+            } else if (output == 1) {
+                fgGpuWaitMs *= 0.7f;   // GPU already done: no wait, decay the EMA
+            }
+            if (output == 1 && !frameGenSwapchainStorage && fgProbeDue > 0 && --fgProbeDue == 0) {
+                fgProbeDue = 60;
+                probeGeneratedFrame();
             }
 
             uint32_t nextIndex = 0;
             const VkResult acquireResult = vk_.AcquireNextImageKHR(
-                device, swapchain, UINT64_MAX,
+                device, swapchain, 2000000000ULL,
                 frameGenAcquireSems[currentFrame][slot], VK_NULL_HANDLE, &nextIndex);
+            if (acquireResult == VK_TIMEOUT) {
+                // One vblank of waiting is the chain's normal pacing; two seconds means the
+                // presentation engine stopped releasing images. Finish the chain here instead of
+                // tearing the swapchain down (the real frame is then shown by the next draw).
+                FGLOG_I("frame generation: acquire %u/%u timed out - chain cut short", output, generatedCount);
+                break;
+            }
             if (acquireResult == VK_ERROR_OUT_OF_DATE_KHR ||
                 acquireResult == VK_ERROR_SURFACE_LOST_KHR) {
                 recreateSwapchain = true;
@@ -2311,9 +2732,10 @@ void VulkanRendererContext::renderFrame() {
                 return;
             }
             const bool outputPresented = presentImage(nextIndex, signalSemaphore);
-            if (outputPresented) {
-                // Latency of the in-between that was just queued: from the game's frame count
-                // changing (its Present) to the generated frame reaching the display queue.
+            if (outputPresented && output == generatedCount) {
+                // The HUD's latency is the added input lag: how long the game's newest real frame
+                // (the last output of the chain) waited behind its in-betweens before reaching
+                // the display queue. Measured at the real frame, not at the first in-between.
                 const uint64_t arrival = frameGenSourceArrivalNs.load(std::memory_order_relaxed);
                 if (arrival != 0) {
                     const float ms = float(double(FrameGenNowNs() - arrival) / 1e6);
@@ -2329,6 +2751,30 @@ void VulkanRendererContext::renderFrame() {
     if (recreateSwapchain) {
         fbResized.store(true);
         dirtyCV.notify_one();
+    }
+    if (useFrameGeneration && generatedCount > 0)
+        frameGenLastGenAt.store(std::chrono::steady_clock::now(), std::memory_order_relaxed);
+    if (useFrameGeneration) {
+        fgChains++;
+        fgChainMs = fgChainMs * 0.8f + float(double(FrameGenNowNs() - acquireBeginNs) / 1e6) * 0.2f;
+        const auto now = std::chrono::steady_clock::now();
+        if (fgLastStatAt == std::chrono::steady_clock::time_point{}) {
+            fgLastStatAt = now; fgLastStatGenFrames = frameGenGeneratedFrames.load();
+            fgLastStatTrimmed = fgTrimmed; fgLastStatSource = frameGenSourceFrames.load();
+        } else if (now - fgLastStatAt >= std::chrono::seconds(2)) {
+            const double sec = std::chrono::duration<double>(now - fgLastStatAt).count();
+            const uint64_t gens = frameGenGeneratedFrames.load() - fgLastStatGenFrames;
+            const uint64_t src = frameGenSourceFrames.load() - fgLastStatSource;
+            FGLOG_I("native-fg status: src=%.1ffps gen=%.1ffps trimmed=%llu chains=%llu acquire=%.1fms chain=%.1fms gens/chain=%.2f mult=%u hz=%.0f probe=%d/64 max=%d gpu_wait=%.1fms seg c=%.1f p=%.1f d=%.1f g=%.1f k=%.1f",
+                double(src) / sec, double(gens) / sec,
+                (unsigned long long)(fgTrimmed - fgLastStatTrimmed), (unsigned long long)fgChains,
+                fgAcquireWaitMs, fgChainMs, fgChains ? double(gens) / double(fgChains) : 0.0,
+                frameGenMultiplier, frameGenRefreshRate, fgProbeLastDiff, fgProbeLastMax, fgGpuWaitMs,
+                fgSeg[0], fgSeg[1], fgSeg[2], fgSeg[3], fgSeg[4]);
+            applyFlowSideGovernor(double(src) / sec);
+            fgLastStatAt = now; fgLastStatGenFrames = frameGenGeneratedFrames.load();
+            fgLastStatTrimmed = fgTrimmed; fgLastStatSource = frameGenSourceFrames.load(); fgChains = 0;
+        }
     }
     currentFrame=(currentFrame+1)%MAX_FRAMES_IN_FLIGHT;
 }
@@ -2781,6 +3227,7 @@ void VulkanRendererContext::configureFrameGeneration(bool enabled, const char* c
         frameGenRefreshRate != newRefreshRate;
 
     frameGenRequested = enabled;
+    if (!enabled) fgQueueEndNs = 0;
     frameGenCachePath = newCachePath;
     frameGenMultiplier = newMultiplier;
     frameGenTargetRate = newTargetRate;

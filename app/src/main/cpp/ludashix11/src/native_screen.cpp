@@ -980,6 +980,7 @@ void NativeScreen::Worker() {
             if (submitted) {
                 inFlight.push_back(std::move(frame));
             }
+            hudContentFrames.store(renderer->ContentFrames(), std::memory_order_relaxed);
             if (frameGenRequested.load(std::memory_order_relaxed)) visualState = renderer->VisualState();
             gpuPending = inFlight.size();
             drawing = false;

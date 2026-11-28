@@ -27,6 +27,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -64,7 +65,6 @@ import com.winlator.cmod.container.ContainerManager;
 import com.winlator.cmod.container.Shortcut;
 import com.winlator.cmod.contentdialog.ContentDialog;
 import com.winlator.cmod.contentdialog.DXVKConfigDialog;
-import com.winlator.cmod.contentdialog.DebugDialog;
 import com.winlator.cmod.contentdialog.GraphicsDriverConfigDialog;
 import com.winlator.cmod.contentdialog.GraphicsEnhancementsDialog;
 import com.winlator.cmod.contentdialog.WineD3DConfigDialog;
@@ -107,7 +107,6 @@ import com.winlator.cmod.renderer.PostProcessing;
 import com.winlator.cmod.widget.HudDataSource;
 import com.winlator.cmod.widget.WinlatorHUD;
 import com.winlator.cmod.widget.InputControlsView;
-import com.winlator.cmod.widget.LogView;
 import com.winlator.cmod.widget.MagnifierView;
 import com.winlator.cmod.widget.TouchpadView;
 import com.winlator.cmod.widget.XServerView;
@@ -165,24 +164,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private String displayServer = Container.DISPLAY_SERVER_X11;
     private String rendererMethod = "egl";
 
-    // ── Wayland display backend ───────────────────────────────────────────────
-    // When the container's display driver is "wayland" the session runs through the embedded
-    // compositor (libbannerwayland) instead of the Java X server: winewayland.drv connects to the
-    // compositor's socket, commits dmabufs, and the compositor presents them onto a SurfaceView
-    // through Vulkan. Everything else (imagefs, prefix, DX wrapper, box64/FEX, audio) is the same
-    // launch path — only the display surface and two environment variables change.
-    private boolean waylandMode = false;
-    private android.view.SurfaceView waylandSurfaceView;
-    private java.io.File waylandRuntimeDir;
-    private boolean waylandCompositorStarted = false;
-    private boolean waylandFallbackDone = false;
-    private boolean waylandLivenessChecked = false;
-    /** One-shot: the next instance must start on X11 because the Wayland session drew nothing.
-     *  Static (not only the intent extra) because this activity is singleTask — a relaunch from
-     *  inside it can be delivered to the running instance as onNewIntent, where onCreate never
-     *  reads the extra again. */
-    private static volatile boolean forceX11NextLaunch = false;
-
     private InputControlsView inputControlsView;
     private TouchpadView touchpadView;
     private XEnvironment environment;
@@ -220,7 +201,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private WineRequestHandler wineRequestHandler;
     private float globalCursorSpeed = 1.0f;
     private MagnifierView magnifierView;
-    private DebugDialog debugDialog;
     private short taskAffinityMask = 0;
     private short taskAffinityMaskWoW64 = 0;
     private int frameRatingWindowId = -1;
@@ -326,19 +306,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private float pickHighestRefreshRate() {
-    	android.view.Display display = getWindowManager().getDefaultDisplay();
-    	android.view.Display.Mode[] modes = display.getSupportedModes();
-    	
-    	float maxRefresh = 0f;
-    	
-    	for (android.view.Display.Mode mode : modes) {
-			if (mode.getRefreshRate() > maxRefresh)
-    	    	maxRefresh = mode.getRefreshRate();
-    	}
+        android.view.Display display = getWindowManager().getDefaultDisplay();
+        android.view.Display.Mode[] modes = display.getSupportedModes();
+        
+        float maxRefresh = 0f;
+        
+        for (android.view.Display.Mode mode : modes) {
+                        if (mode.getRefreshRate() > maxRefresh)
+                maxRefresh = mode.getRefreshRate();
+        }
 
-    	Log.d("XServerDisplayActivity", "Picking refresh rate " + maxRefresh);
+        Log.d("XServerDisplayActivity", "Picking refresh rate " + maxRefresh);
 
-    	return maxRefresh;
+        return maxRefresh;
     }
 
 
@@ -483,9 +463,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             navigationView.setBackgroundResource(R.drawable.content_dialog_background_dark);
         }
 
-        boolean enableLogs = preferences.getBoolean("enable_wine_debug", false) || preferences.getBoolean("enable_box64_logs", false);
-        Menu menu = navigationView.getMenu();
-        menu.findItem(R.id.main_menu_logs).setVisible(enableLogs);
         navigationView.setNavigationItemSelectedListener(this);
         navigationView.setPointerIcon(PointerIcon.getSystemIcon(this, PointerIcon.TYPE_ARROW));
         navigationView.setOnFocusChangeListener((v, hasFocus) -> navigationFocused = hasFocus);
@@ -602,10 +579,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         ProcessHelper.removeAllDebugCallbacks();
         ProcessHelper.clearGuestOutput();
-        if (enableLogs) {
-            LogView.setFilename(getExecutable());
-            ProcessHelper.addDebugCallback(debugDialog = new DebugDialog(this));
-        }
 
         graphicsDriver = container.getGraphicsDriver();
         if (!Container.isSupportedGraphicsDriver(graphicsDriver)) {
@@ -659,9 +632,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             winHandler.setXInputDisabled(xinputDisabledFromShortcut);
             Log.d("XServerDisplayActivity", "XInput Disabled from Shortcut: " + xinputDisabledFromShortcut);
         }
-
-        // Final display backend decision (container + shortcut overrides both applied).
-        resolveWaylandBackend();
 
         // Split display server + renderer method. Only an explicitly stored X++ server uses the
         // native display server; legacy "displayx" containers keep the old DisplayXView path.
@@ -848,7 +818,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 extractGraphicsDriverFiles();
                 changeWineAudioDriver();
                 // The X11 driver's modelist emulation is meaningless (and unwritable) on Wayland.
-                if (!waylandMode) applyWineModeEmulation();
+                applyWineModeEmulation();
                 try {
                     setupXEnvironment();
                 } catch (PackageManager.NameNotFoundException e) {
@@ -1097,13 +1067,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
-        // Stops the compositor's per-refresh callback; the surface teardown clears the output.
-        waylandMode = false;
         if (nativeGifCursor != null) {
             nativeGifCursor.stop();
             nativeGifCursor = null;
         }
-        com.winlator.cmod.wayland.WaylandCompositor.setFirstFrameListener(null);
         com.winlator.cmod.core.GifWallpaperEngine.stop();
         com.winlator.cmod.core.ContainerLogger.setForceEnabled(false);
         if (gifCursorEngine != null) gifCursorEngine.stop();
@@ -1210,6 +1177,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 showInputControlsDialog();
                 drawerLayout.closeDrawers();
                 break;
+            case R.id.main_menu_toggle_controls_mode:
+                toggleControlsMode();
+                drawerLayout.closeDrawers();
+                break;
             case R.id.main_menu_mouse_settings:
                 showMouseSettingsDialog();
                 drawerLayout.closeDrawers();
@@ -1238,104 +1209,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 showPerformanceDialog();
                 drawerLayout.closeDrawers();
                 break;
-            case R.id.main_menu_logs:
-                debugDialog.show();
-                drawerLayout.closeDrawers();
-                break;
-            case R.id.main_menu_black_screen_diag:
-                drawerLayout.closeDrawers();
-                captureBlackScreenDiagnostics();
-                break;
             case R.id.main_menu_exit:
                 drawerLayout.closeDrawers();
                 exit();
                 break;
         }
         return true;
-    }
-
-    /**
-     * In-session black-screen capture: the X11 layer as it is actually displayed
-     * (device screenshot, SurfaceFlinger layer list/latency, the guest X server's
-     * window tree) plus the full logs (logcat, kernel, Wine container log, the
-     * Advanced-settings "完整 Wine 日志" switch makes WINEDEBUG=+all on the next
-     * launch). The report is zipped and shared.
-     */
-    private void captureBlackScreenDiagnostics() {
-        final String dump = dumpDiagnostics();
-        AppUtils.showToast(this, "正在抓取 X11 显示层 + Wine 日志…");
-        Executors.newSingleThreadExecutor().execute(() -> {
-            File out = null;
-            try {
-                File report = com.winlator.cmod.core.LogExporter.capture(this, dump);
-                out = com.winlator.cmod.core.LogExporter.zip(this, report);
-            } catch (Throwable t) {
-                Log.e("XServerDisplayActivity", "black-screen capture failed", t);
-            }
-            final File result = out;
-            runOnUiThread(() -> {
-                if (result == null) {
-                    AppUtils.showToast(this, "抓取失败，请检查存储空间");
-                    return;
-                }
-                if (!com.winlator.cmod.core.ShizukuBridge.isReady()) {
-                    AppUtils.showToast(this, "已生成日志；授权 Shizuku 才能带截图与 SurfaceFlinger 图层");
-                }
-                try {
-                    android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
-                            this, getPackageName() + ".tileprovider", result);
-                    Intent intent = new Intent(Intent.ACTION_SEND);
-                    intent.setType("application/zip");
-                    intent.putExtra(Intent.EXTRA_STREAM, uri);
-                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    startActivity(Intent.createChooser(intent, "Winlator 黑屏诊断包"));
-                } catch (Exception e) {
-                    AppUtils.showToast(this, "已保存到 " + result.getAbsolutePath());
-                }
-            });
-        });
-    }
-
-    /** Snapshot of this session's state, written into the diagnostic report. */
-    public String dumpDiagnostics() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("===== live session snapshot =====\n");
-        try {
-            sb.append("displayDriver=").append(displayDriver)
-              .append(" graphicsDriver=").append(graphicsDriver)
-              .append(" gladio=").append(gladioOpenGL)
-              .append(" emulator=").append(emulator).append('\n');
-            sb.append("dxwrapper=").append(dxwrapper).append('\n');
-            if (wineInfo != null)
-                sb.append("wine=").append(wineInfo.type).append(' ').append(wineInfo.fullVersion())
-                  .append(" arch=").append(wineInfo.getArch())
-                  .append(" path=").append(wineInfo.path).append('\n');
-            if (container != null)
-                sb.append("container=").append(container.getName()).append(" id=").append(container.id)
-                  .append(" root=").append(container.getRootDir()).append('\n');
-            if (xServer != null) sb.append("screen=").append(xServer.screenInfo).append('\n');
-            sb.append("env WINEPREFIX=").append(envVars.get("WINEPREFIX"))
-              .append(" WINEDEBUG=").append(envVars.get("WINEDEBUG"))
-              .append(" x11Egl=default").append('\n');
-            sb.append("containerLog=").append(com.winlator.cmod.core.ContainerLogger.isEnabled(this))
-              .append(" fullWineDebug=").append(preferences.getBoolean(
-                      com.winlator.cmod.core.ContainerLogger.PREF_FULL_WINE_DEBUG, false))
-              .append('\n');
-            sb.append("xServerView=").append(xServerView == null ? "none"
-                    : (xServerView.isVulkanRendererActive() ? "vulkan" : "egl"))
-              .append(" eglFrames=").append(getEglFrameCount())
-              .append(" vulkanRenderer=").append(xServerView != null && xServerView.getVulkanRenderer() != null)
-              .append('\n');
-            sb.append("displayXView=").append(displayXView != null).append('\n');
-            java.util.List<String> winePids = ProcessHelper.listRunningWineProcesses();
-            sb.append("wineProcesses=").append(winePids.isEmpty() ? "none" : String.join(",", winePids)).append('\n');
-            if (xServer != null && xServer.windowManager != null) {
-                sb.append('\n').append(xServer.windowManager.dumpWindowTree());
-            }
-        } catch (Throwable t) {
-            sb.append("snapshot failed: ").append(t).append('\n');
-        }
-        return sb.toString();
     }
 
     private void showPerformanceDialog() {
@@ -1574,30 +1453,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     /**
      * From Bannerlator: write this session's display driver into the prefix registry BEFORE the
-     * first wineserver starts, and undo a Wayland launch's desktop seeding. This build only has
-     * the X11 server, so "wayland" in Software\Wine\Drivers (left by another build, an imported
-     * container or a community config) is a session that never maps a window on our X server:
-     * self-heal it to x11 on every launch.
+     * first wineserver starts, and undo a foreign desktop seeding. This build only has the X
+     * server (Wayland was removed in REMAKE-RC9), so "wayland" in Software\Wine\Drivers (left
+     * by another build, an imported container or a community config) is a session that never
+     * maps a window on our X server: self-heal it to x11 on every launch.
      */
     private void setWineDisplayDriver() {
         File userRegFile = new File(imageFs.getRootDir(), ImageFs.WINEPREFIX + "/user.reg");
         try (WineRegistryEditor reg = new WineRegistryEditor(userRegFile)) {
             String cur = reg.getStringValue("Software\\Wine\\Drivers", "Graphics", "");
-            if (waylandMode) {
-                // Wayland session: tell Wine to load winewayland.drv. Without this winex11.drv
-                // wins the driver selection even though DISPLAY is unset, and the guest dies
-                // looking for an X server.
-                if (!"wayland".equals(cur)) {
-                    reg.setStringValue("Software\\Wine\\Drivers", "Graphics", "wayland");
-                    Log.i("XServerDisplayActivity", "display driver: "
-                            + (cur.isEmpty() ? "(unset)" : cur) + " -> wayland");
-                }
-                if ("shell".equals(reg.getStringValue("Software\\Wine\\Explorer", "Desktop", ""))) {
-                    reg.removeValue("Software\\Wine\\Explorer", "Desktop");
-                    reg.removeValue("Software\\Wine\\Explorer\\Desktops", "shell");
-                }
-                return;
-            }
             if (!"x11".equals(cur)) {
                 reg.setStringValue("Software\\Wine\\Drivers", "Graphics", "x11");
                 Log.i("XServerDisplayActivity", "display driver: "
@@ -1746,8 +1610,23 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         else
             startupSelection = String.valueOf(container.getStartupSelection());
 
+        // Applied on EVERY launch, not only when the value changed: a wineboot -u (layer change,
+        // Proton prefix update, a re-imported prefix) rebuilds the service keys with Wine's
+        // defaults, and the old "applied once" extra then kept the launcher from ever writing
+        // the selected set again — which is how "essential/aggressive" silently stopped working
+        // for Wine and Proton prefixes. The registry edit is idempotent and runs before
+        // wineserver starts, so this is safe to repeat.
+        // A wineserver left behind by a killed session (crash, swipe-away) keeps the registry in
+        // memory and ignores this file edit - and overwrites it on exit. End it first.
+        try {
+            if (!ProcessHelper.listRunningWineProcesses().isEmpty()) {
+                Log.w(TAG, "stray wine processes from a previous session (" +
+                        ProcessHelper.describeRunningWineProcesses() + ") - ending them before the registry edit");
+                ProcessHelper.terminateAllWineProcessesAndWait(5000, true);
+            }
+        } catch (Throwable t) { Log.w(TAG, "could not end stray wine processes", t); }
+        WineUtils.changeServicesStatus(container, startupSelection);
         if (!startupSelection.equals(container.getExtra("startupSelection"))) {
-            WineUtils.changeServicesStatus(container, startupSelection);
             container.putExtra("startupSelection", startupSelection);
             containerDataChanged = true;
         }
@@ -1951,7 +1830,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         com.winlator.cmod.core.ContainerLogger.note("display=" + displayDriver
                 + " GL=" + (isSelectedWineEglSurfaceCapable() ? "Gladio-GLX (Wine 10+ EGL surfaces off)" : "Gladio"));
 
-        boolean enableWineDebug = preferences.getBoolean("enable_wine_debug", false);
+        // The Wine debug switch and the full-log capture were removed; an old preference
+        // value must not keep piping a debug log on every launch.
+        boolean enableWineDebug = false;
         String wineDebugChannels = preferences.getString("wine_debug_channels", SettingsFragment.DEFAULT_WINE_DEBUG_CHANNELS);
         boolean containerLog = com.winlator.cmod.core.ContainerLogger.isEnabled(this);
         if (containerLog) {
@@ -1970,15 +1851,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     ? "+" + wineDebugChannels.replace(",", ",+")
                     : null;
             envVars.put("WINEDEBUG", channels != null ? channels : "-all");
-        }
-
-        // Advanced "黑屏诊断": one switch for every Wine channel, so the next launch
-        // records exactly why no window is created (winex11, explorer, win32u,
-        // winevulkan, d3d...). ContainerLogger.isEnabled() also appends it to the
-        // container log and the log-export zip.
-        if (preferences.getBoolean(com.winlator.cmod.core.ContainerLogger.PREF_FULL_WINE_DEBUG, false)) {
-            envVars.put("WINEDEBUG", "+all");
-            com.winlator.cmod.core.ContainerLogger.note("full Wine debug: WINEDEBUG=+all");
         }
 
         // Mesa verbosity hint. NOTE: this is a Mesa-side variable, so it is only
@@ -2024,7 +1896,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
             guestProgramLauncherComponent.setContainer(this.container);
             guestProgramLauncherComponent.setWineInfo(this.wineInfo);
-            if (waylandMode) guestProgramLauncherComponent.setWaylandRuntimeDir(waylandRuntimeDir);
 
             // explorer's virtual desktop hosts the shell (desktop + taskbar). The Wayland path
             // keeps /desktop= on purpose: the compositor draws the desktop surface plus the real
@@ -2400,326 +2271,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
     }
 
-    /**
-     * Decide the display backend from the FINAL displayDriver (container setting + shortcut
-     * override). The layer must ship the Unix half (winewayland.so), the PE half
-     * (winewayland.drv) and its bundled Wayland Turnip; a layer with only the .so starts a
-     * session where wine has no window driver at all. Normally that falls back to X11 with the
-     * exact reason. The container / shortcut extra "forceWayland" skips the gate: the session
-     * stays on the compositor even when parts are missing (the liveness watchdog still recovers
-     * to X11 on the next launch if nothing draws).
-     */
-    private void resolveWaylandBackend() {
-        waylandMode = Container.DISPLAY_BACKEND_WAYLAND.equalsIgnoreCase(displayDriver);
-        boolean forceWayland = "t".equals(container.getExtra("forceWayland"))
-                || (shortcut != null && "t".equals(shortcut.getExtra("forceWayland", "")));
-        if (waylandMode && !com.winlator.cmod.core.WineWaylandSupport.isWaylandCapable(wineInfo)) {
-            String missing = com.winlator.cmod.core.WineWaylandSupport.missingReason(wineInfo);
-            if (forceWayland) {
-                Log.w("XServerDisplayActivity", "wayland: FORCED despite missing " + missing
-                        + " (layer " + wineInfo.path + ")");
-                com.winlator.cmod.core.ContainerLogger.note("强制 Wayland：当前层缺少 " + missing
-                        + "，仍按 Wayland 启动。若黑屏，请换用带 winewayland 驱动的 Proton 11 层。");
-                android.widget.Toast.makeText(this,
-                        "已强制 Wayland（缺少 " + missing + "，可能无法显示）",
-                        android.widget.Toast.LENGTH_LONG).show();
-            }
-            else {
-                Log.w("XServerDisplayActivity", "wayland: layer " + container.getWineVersion()
-                        + " (" + wineInfo.path + ") cannot drive the compositor, missing: " + missing
-                        + "; launching on X11");
-                android.widget.Toast.makeText(this,
-                        "Wayland 未启动：当前层缺少 " + missing + "，本次改用 X11（"
-                                + com.winlator.cmod.core.WineWaylandSupport.LAYER_HINT + "）",
-                        android.widget.Toast.LENGTH_LONG).show();
-                waylandMode = false;
-                displayDriver = "opengl";
-            }
-        }
-        boolean forceX11Requested = forceX11NextLaunch
-                || getIntent().getBooleanExtra("force_x11", false);
-        forceX11NextLaunch = false;
-        if (waylandMode && forceX11Requested) {
-            // Recovery pass after a Wayland session that never drew anything: this run uses X11,
-            // the container setting stays untouched.
-            Log.i("XServerDisplayActivity", "wayland: recovery launch, using X11 for this session");
-            waylandMode = false;
-            displayDriver = "opengl";
-        }
-        if (waylandMode) {
-            // Created here, not in setupUI: the guest launch environment needs XDG_RUNTIME_DIR
-            // long before any view is built.
-            waylandRuntimeDir = new java.io.File(getFilesDir(), "wayland-runtime");
-            if (!waylandRuntimeDir.isDirectory() && !waylandRuntimeDir.mkdirs()) {
-                Log.w("XServerDisplayActivity", "wayland: cannot create XDG_RUNTIME_DIR at " + waylandRuntimeDir);
-            }
-            // wayland-libs.tzst: libwayland-client/-egl are NEEDED by winewayland.so.
-            com.winlator.cmod.xenvironment.ImageFsInstaller.installWaylandLibsIfNeeded(this);
-            // Keep wine's own output: a Wayland session that draws nothing explains itself on
-            // stderr (missing winewayland.drv, wl_display_connect failure) and nowhere else.
-            com.winlator.cmod.core.ProcessHelper.captureGuestOutput = true;
-            com.winlator.cmod.core.ContainerLogger.setForceEnabled(true);
-        }
-    }
-
-    /**
-     * Wayland display path: a SurfaceView the embedded compositor presents onto, plus the touch
-     * bridge into it. The compositor draws once per Choreographer tick (nativeVsync), so games run
-     * unthrottled and the panel shows their newest frame.
-     */
-    private void setupWaylandDisplay(FrameLayout rootView) {
-        waylandRuntimeDir = new java.io.File(getFilesDir(), "wayland-runtime");
-        if (!waylandRuntimeDir.isDirectory() && !waylandRuntimeDir.mkdirs()) {
-            Log.w("XServerDisplayActivity", "wayland: cannot create XDG_RUNTIME_DIR at " + waylandRuntimeDir);
-        }
-
-        waylandSurfaceView = new android.view.SurfaceView(this);
-        waylandSurfaceView.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
-            @Override
-            public void surfaceCreated(android.view.SurfaceHolder holder) {
-                startWaylandCompositor(holder.getSurface());
-            }
-
-            @Override
-            public void surfaceChanged(android.view.SurfaceHolder holder, int format, int width, int height) {
-                com.winlator.cmod.wayland.WaylandCompositor.nativeSetSurface(holder.getSurface());
-                com.winlator.cmod.wayland.WaylandCompositor.nativeSetOutputSize(width, height);
-            }
-
-            @Override
-            public void surfaceDestroyed(android.view.SurfaceHolder holder) {
-                com.winlator.cmod.wayland.WaylandCompositor.nativeSetSurface(null);
-            }
-        });
-
-        // The compositor receives pointer events in its own output space, which surfaceChanged
-        // keeps equal to this view's size, so view coordinates go straight through.
-        waylandSurfaceView.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE
-                    || action == MotionEvent.ACTION_UP) {
-                int a = action == MotionEvent.ACTION_DOWN ? 0 : (action == MotionEvent.ACTION_UP ? 2 : 1);
-                com.winlator.cmod.wayland.WaylandCompositor.nativeSendPointer(a,
-                        (int) event.getX(), (int) event.getY());
-                if (action == MotionEvent.ACTION_DOWN) v.performClick();
-            }
-            return true;
-        });
-
-        rootView.addView(waylandSurfaceView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        Log.i("XServerDisplayActivity", "wayland: display path up (XDG_RUNTIME_DIR=" + waylandRuntimeDir + ")");
-    }
-
-    private void startWaylandCompositor(android.view.Surface surface) {
-        com.winlator.cmod.wayland.WaylandCompositor.nativeSetSurface(surface);
-        if (waylandCompositorStarted) return;
-        waylandCompositorStarted = true;
-
-        // Resolve the container's driver so the compositor imports dmabufs through it (the system
-        // Mali driver lacks drm_format_modifier). The Wayland settings dialog stores its own id;
-        // the wrapper config's "version" is the fallback.
-        String driverPath = null;
-        String libraryName = null;
-        try {
-            String driverId = container.getExtra("waylandDriverId", "");
-            if (driverId.isEmpty() || "System".equalsIgnoreCase(driverId)) {
-                driverId = com.winlator.cmod.contentdialog.GraphicsDriverConfigDialog
-                        .getVersion(container.getGraphicsDriverConfig());
-            }
-            com.winlator.cmod.contents.AdrenotoolsManager adrenotools =
-                    new com.winlator.cmod.contents.AdrenotoolsManager(this);
-            File driverDir = (driverId == null || driverId.isEmpty() || "System".equalsIgnoreCase(driverId))
-                    ? null : new File(adrenotools.getDriverPath(driverId));
-            if (driverDir == null || !driverDir.isDirectory()) {
-                for (String bundled : new String[]{"panvk-jimvulkan", "panvk_g57"}) {
-                    File dir = new File(adrenotools.getDriverPath(bundled));
-                    if (dir.isDirectory()) {
-                        driverId = bundled;
-                        driverDir = dir;
-                        Log.i("XServerDisplayActivity", "wayland: container driver missing, using " + bundled);
-                        break;
-                    }
-                }
-            }
-            if (driverDir != null && driverDir.isDirectory()) {
-                driverPath = adrenotools.getDriverPath(driverId);
-                libraryName = adrenotools.getLibraryName(driverId);
-            } else {
-                Log.w("XServerDisplayActivity", "wayland: no adrenotools driver on disk, "
-                        + "compositor will use the system libvulkan (dmabuf import may fail)");
-            }
-        } catch (Throwable t) {
-            Log.w("XServerDisplayActivity", "wayland: driver probe failed, using system libvulkan", t);
-        }
-
-        com.winlator.cmod.wayland.WaylandCompositor.nativeSetHideShell(shortcut != null);
-        com.winlator.cmod.wayland.WaylandCompositor.nativeSetOutputRefreshRate(pickHighestRefreshRate());
-        // No XServer window-content hook exists on this path: the launch overlay closes on the
-        // compositor's first presented client frame.
-        com.winlator.cmod.wayland.WaylandCompositor.setFirstFrameListener(() -> runOnUiThread(() -> {
-            try {
-                if (preloaderDialog != null && preloaderDialog.isShowing())
-                    preloaderDialog.closeOnUiThread();
-            } catch (Throwable ignored) {}
-        }));
-        com.winlator.cmod.wayland.WaylandCompositor.nativeStartWithSurface(surface,
-                waylandRuntimeDir.getAbsolutePath(), driverPath, libraryName,
-                getApplicationInfo().nativeLibraryDir);
-        Log.i("XServerDisplayActivity", "wayland: compositor started (driver="
-                + (driverPath != null ? libraryName : "system") + ")");
-        waylandSurfaceView.postOnAnimation(waylandVsync);
-        scheduleWaylandLivenessCheck();
-    }
-
-    /**
-     * A Wayland session can come up perfectly and still draw nothing: wine never connects (its
-     * winewayland.drv did not load, so win32u has no user driver and silently creates no window),
-     * or connects and never opens a toplevel. Both leave the compositor idle on a black surface
-     * with no error in the log, which is exactly what a user reports as "Wayland 黑屏".
-     */
-    private void scheduleWaylandLivenessCheck() {
-        if (waylandSurfaceView == null || !waylandMode) return;
-        waylandSurfaceView.postDelayed(() -> checkWaylandLiveness(false), 8000);
-    }
-
-    private void checkWaylandLiveness(boolean lastChance) {
-        if (!waylandMode || isFinishing() || waylandFallbackDone || waylandSurfaceView == null) return;
-        int clients;
-        int windows;
-        try {
-            clients = com.winlator.cmod.wayland.WaylandCompositor.nativeClientCount();
-            windows = com.winlator.cmod.wayland.WaylandCompositor.nativeWindowCount();
-        } catch (Throwable t) {
-            Log.w("XServerDisplayActivity", "wayland: liveness probe failed", t);
-            return;
-        }
-        if (windows > 0) {
-            if (!waylandLivenessChecked) {
-                waylandLivenessChecked = true;
-                Log.i("XServerDisplayActivity", "wayland: live — " + clients
-                        + " program(s) connected, " + windows + " window(s)");
-            }
-            return;
-        }
-        if (!lastChance) {
-            Log.w("XServerDisplayActivity", "wayland: " + clients
-                    + " program(s) connected and 0 windows after 8 s; re-checking at 20 s");
-            waylandSurfaceView.postDelayed(() -> checkWaylandLiveness(true), 12000);
-            return;
-        }
-        String why = clients == 0
-                ? "Wine 从未连接到 Wayland 合成器（winewayland 驱动没有加载）"
-                : clients + " 个程序已连接合成器，但 20 秒内没有开出任何窗口";
-        Log.e("XServerDisplayActivity", "wayland: " + why);
-        handleWaylandFailure(why);
-    }
-
-    /**
-     * A Wayland session that never draws is a dead end, but restarting the container behind the
-     * user's back looks like a crash. The failure is explained and the switch back to X11 is the
-     * user's decision.
-     */
-    private void handleWaylandFailure(String why) {
-        String detail = waylandFailureDetail();
-        if (!detail.isEmpty()) {
-            Log.e("XServerDisplayActivity", "wayland: wine 日志片段:\n" + detail);
-        }
-        StringBuilder message = new StringBuilder(why).append("\n\n");
-        message.append("该 Wine 层可能没有可用的 winewayland 驱动，或 arm64ec/FEX 层无法加载它。")
-                .append("建议改用 X11，或换用 x86_64 + box64 的 Wine 层。");
-        String layerHint = com.winlator.cmod.core.WineWaylandSupport.layerHint(wineInfo);
-        if (!layerHint.isEmpty()) message.append("\n").append(layerHint);
-        if (!detail.isEmpty()) {
-            message.append("\n\nwine 输出：\n").append(detail);
-        }
-        try {
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("Wayland 未出图")
-                    .setMessage(message.toString())
-                    .setPositiveButton("改用 X11 重试", (d, which) -> fallbackToX11Session(why))
-                    .setNegativeButton("保持 Wayland", null)
-                    .show();
-        }
-        catch (Throwable t) {
-            fallbackToX11Session(why);
-        }
-    }
-
-    /**
-     * Relaunch this container on X11. The guest is already running with
-     * {@code Software\Wine\Drivers\Graphics=wayland}, so the session has to be started again with
-     * the X11 driver, hence the restart with a one-shot {@code force_x11} extra.
-     */
-    private void fallbackToX11Session(String why) {
-        android.widget.Toast.makeText(this,
-                "Wayland 未出图：" + why + "。正在用 X11 重新启动",
-                android.widget.Toast.LENGTH_LONG).show();
-        forceX11NextLaunch = true;
-        waylandFallbackDone = true;
-        try {
-            preloaderDialog.closeOnUiThread();
-        } catch (Throwable ignored) {}
-        final android.content.Intent restart = new android.content.Intent(this, XServerDisplayActivity.class);
-        if (getIntent() != null && getIntent().getExtras() != null)
-            restart.putExtras(getIntent().getExtras());
-        restart.putExtra("force_x11", true);
-        restart.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-        final android.content.Context appContext = getApplicationContext();
-        finish();
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            try {
-                appContext.startActivity(restart);
-            } catch (Throwable t) {
-                Log.e("XServerDisplayActivity", "wayland: X11 relaunch failed", t);
-            }
-        }, 600);
-    }
-
-    /**
-     * The last lines wine printed about the Wayland driver. "winewayland.drv" failing to load is
-     * the single most common reason for a black Wayland session, and it says so on stderr.
-     */
-    private String waylandFailureDetail() {
-        try {
-            java.io.File file = new java.io.File(getFilesDir(),
-                    com.winlator.cmod.core.ContainerLogger.LOG_FILE_NAME);
-            if (!file.isFile() || file.length() == 0) return "";
-            int length = (int) Math.min(file.length(), 16 * 1024);
-            byte[] buffer = new byte[length];
-            try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r")) {
-                raf.seek(file.length() - length);
-                raf.readFully(buffer);
-            }
-            String text = new String(buffer, java.nio.charset.StandardCharsets.UTF_8);
-            StringBuilder out = new StringBuilder();
-            for (String line : text.split("\n")) {
-                String lower = line.toLowerCase(java.util.Locale.ROOT);
-                if (lower.contains("wayland") || lower.contains("win32u") || lower.contains("drv")
-                        || lower.contains("err:") || lower.contains("failed")) {
-                    if (line.trim().isEmpty()) continue;
-                    if (out.length() > 0) out.append('\n');
-                    out.append(line.trim());
-                }
-            }
-            if (out.length() > 1200) out.setLength(1200);
-            return out.toString();
-        }
-        catch (Throwable t) {
-            return "";
-        }
-    }
-
-    /** One compositor frame per display refresh; it always draws the newest client state. */
-    private final Runnable waylandVsync = new Runnable() {
-        @Override
-        public void run() {
-            if (!waylandMode || isFinishing() || waylandSurfaceView == null) return;
-            com.winlator.cmod.wayland.WaylandCompositor.nativeVsync(System.nanoTime());
-            waylandSurfaceView.postOnAnimation(this);
-        }
-    };
-
     private void createWrapperScript(String path, String content) {
         File scriptFile = new File(path);
         FileUtils.writeString(scriptFile, content);
@@ -2744,7 +2295,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // backend, which is what makes WFG behave the same for EGL / Vulkan / DisplayX.
         com.winlator.cmod.renderer.PostProcessing xppPost =
                 new com.winlator.cmod.renderer.PostProcessing(getSavedPostProcessing());
-        if (xppPost.frameGen) backend = 0;
+        // EGL renderer choice: the session stays on EGL and WFG is hidden (it lives in the Vulkan
+        // context and cannot be presented through the EGL path). Vulkan / DisplayX keep the
+        // "every renderer presents the same WFG result" rule below.
+        if (xppPost.frameGen && !useEGL) backend = 0;
 
         String driverId = getRendererSetting("rendererDriverId", container.getRendererDriverId());
         String driverPath = "", libraryName = "";
@@ -2793,6 +2347,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         final com.winlator.cmod.widget.NativeX11View view = nativeX11View;
         view.setReadyCallback(() -> {
             if (preloaderDialog != null) preloaderDialog.closeOnUiThread();
+            // X++ never runs the Java X server's "desktop has painted" listener, so the animated
+            // GIF wallpaper helper (wallpaper_anim.exe, driven by GifWallpaperEngine's manifest)
+            // was never started on this path. The first presented frame is the desktop: start it
+            // here, exactly like the X11 path does once explorer has painted.
+            if (guestProgramLauncherComponent != null) guestProgramLauncherComponent.startWallpaperAnimator();
+            com.winlator.cmod.xserver.GifCursorEngine.setForceBusy(false);
         });
         xServer.setXServerView(nativeX11View);
         rootView.addView(nativeX11View);
@@ -2800,6 +2360,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     /** True when this session runs the native X++ display server. */
     public boolean isNativeX11Session() { return nativeX11Mode; }
+    /** True for an X++ session on the EGL renderer, where WFG is hidden. */
+    public boolean isXppEglSession() {
+        return nativeX11Mode && nativeX11View != null && nativeX11View.isEGLBackend();
+    }
 
     private static int parseIntSafe(String value, int fallback) {
         try {
@@ -2812,9 +2376,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private void setupUI() {
         FrameLayout rootView = findViewById(R.id.FLXServerDisplay);
-        if (waylandMode) {
-            setupWaylandDisplay(rootView);
-        } else if (nativeX11Mode) {
+        if (nativeX11Mode) {
             setupNativeX11(rootView);
         } else if (xServer.isDisplayX()) {
             displayXView = new DisplayXView(this, xServer);
@@ -2872,9 +2434,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START);
         });
         View.OnCapturedPointerListener capturedPointerListener = new View.OnCapturedPointerListener() {
-        	@Override
+                @Override
             public boolean onCapturedPointer(View view, MotionEvent event) {
-            	handleCapturedPointer(event);
+                handleCapturedPointer(event);
                 return true;
             }
         };
@@ -2891,14 +2453,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         radialWheelManager = new RadialWheelManager(inputControlsView, RadialWheelConfig.loadGlobal(this));
         inputControlsView.setRadialWheelManager(radialWheelManager);
         rootView.addView(inputControlsView);
-
-        if (waylandMode) {
-            // Both overlays inject through XServer's input devices, which have no client on the
-            // Wayland path — and both consume touch events before the SurfaceView sees them. The
-            // compositor's own pointer bridge (setupWaylandDisplay) is the input source here.
-            touchpadView.setVisibility(View.GONE);
-            inputControlsView.setVisibility(View.GONE);
-        }
 
         startTouchscreenTimeout();
 
@@ -3068,20 +2622,29 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // with the Vulkan backend when frame generation is armed, so all three renderer choices
         // present the same WFG result.
         if (nativeX11Mode && nativeX11View != null) {
+            if (nativeX11View.isEGLBackend()) {
+                // WFG is hidden under the X++ EGL renderer: no Vulkan context, nothing to present.
+                if (enabled) Log.i("XServerDisplayActivity", "xpp-egl: frame generation (WFG) hidden on the EGL renderer");
+                return false;
+            }
             int flow = Math.max(10, Math.min(200, Math.round(getWinFgFlowScale() * 100f)));
             // The rate the window really runs at, not the panel's highest mode: targeting a rate
             // the surface does not get makes the pacer spread frames unevenly (visible flicker).
             float refresh = nativeX11View.getDisplayRefreshRate();
+            // The DIS engine needs >= 24 real fps; a multiplier the panel cannot carry (4x on
+            // 60 Hz = 240 presents, or a 15 fps game) overfills the queue or switches generation
+            // off mid-play - both read as jumping frames. Cap the multiplier to what the panel
+            // can scan out: 60 Hz -> 2x, 90 Hz -> 3x, 120 Hz -> 4x.
+            int effMult = Math.max(2, Math.min(multiplier, (int) Math.floor(refresh / 24f)));
             nativeX11View.setFrameGenerationEngine("wfg");
-            nativeX11View.setFrameGenerationConfig(enabled, null,
-                    Math.max(2, Math.min(4, multiplier)), -1, flow, refresh);
+            nativeX11View.setFrameGenerationConfig(enabled, null, effMult, -1, flow, refresh);
             nativeX11View.setFrameGenerationEnabled(enabled);
-            applyNativeFgFpsCap(enabled);
+            applyNativeFgFpsCap(enabled, effMult);
             // Arming changes the Surface refresh vote (frame generation needs headroom), so apply
             // the display options now instead of waiting for the next surface change.
             if (enabled) nativeX11View.refreshDisplayOptions();
-            Log.i("XServerDisplayActivity", "xpp-wfg: enabled=" + enabled + " multiplier=" + multiplier
-                    + " flow=" + flow + " refresh=" + refresh);
+            Log.i("XServerDisplayActivity", "xpp-wfg: enabled=" + enabled + " multiplier=" + effMult
+                    + " (requested " + multiplier + ") flow=" + flow + " refresh=" + refresh);
             return true;
         }
         if (xServerView == null || !xServerView.isVulkanRendererActive()) {
@@ -3117,11 +2680,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         renderer.setVkPresentMode(enabled
                 ? 2   // VK_PRESENT_MODE_FIFO_KHR
                 : toVkPresentMode(getRendererSetting("rendererPresentMode", "fifo")));
-        renderer.setFrameGenArmed(enabled, Math.max(2, Math.min(4, multiplier)));
+        int effMult = Math.max(2, Math.min(multiplier, (int) Math.floor(refresh / 24f)));
+        renderer.setFrameGenArmed(enabled, effMult);
         // Same follow-through as Bannerlator's applyWinFgNative: pace the game while the chain runs.
         // Native scanout bypasses the compositor entirely (no generated frame can be inserted), so the
         // pace must not be applied there - it would halve the rate and add no frames.
-        applyNativeFgFpsCap(enabled && !renderer.isNativeMode());
+        applyNativeFgFpsCap(enabled && !renderer.isNativeMode(), effMult);
         Log.i("XServerDisplayActivity", "native-fg: enabled=" + enabled
                 + " engine=" + (engine == com.winlator.cmod.renderer.vulkan.VulkanRenderer.FG_ENGINE_WINFG ? "win-fg" : "lsfg")
                 + " model=" + getWinFgModel() + " flow=" + flow
@@ -3135,21 +2699,30 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
      * 60 Hz panel; the extra images are dropped unevenly, which reads as stutter, and the GPU spends
      * time generating frames that never reach the screen. A limit the user already set is left alone.
      */
-    private void applyNativeFgFpsCap(boolean armed) {
+    private void applyNativeFgFpsCap(boolean armed, int multiplier) {
+        int panel = (int) Math.round(nativeFgOutputRateHz());
+        // The game may present at most panel / multiplier: that many presents fit between two
+        // vblanks. A fixed panel/2 was wrong for 3x/4x, and honouring a 60 fps user limit on a
+        // 60 Hz panel at 2x left the chain saturated - the pacer flipped between generating and
+        // passing through, which is exactly the X++ "jumping frames" report.
+        int budget = Math.max(24, panel / Math.max(2, Math.min(4, multiplier)));
         if (armed && !nativeFgFpsCapHeld) {
             nativeFgFpsCapHeld = true;
             nativeFgSavedFpsLimit = (xServer != null) ? xServer.getFpsLimit() : 0;
-            if (nativeFgSavedFpsLimit > 0) {
-                // The user (or a saved profile) already paces the game: honour it instead of overriding.
+            if (nativeFgSavedFpsLimit > 0 && nativeFgSavedFpsLimit <= budget) {
+                // The user (or a saved profile) already paces the game slower than the chain needs.
                 nativeFgAppliedFpsLimit = 0;
                 return;
             }
-            int panel = (int) Math.round(currentDisplayRefreshHz());
-            int cap = Math.max(24, panel / 2);
-            nativeFgAppliedFpsLimit = cap;
-            setFpsLimitEverywhere(cap);
-            Log.i("XServerDisplayActivity", "native-fg: game paced at " + cap + " fps for a "
-                    + panel + " Hz panel (2x output)");
+            nativeFgAppliedFpsLimit = budget;
+            setFpsLimitEverywhere(budget);
+            Log.i("XServerDisplayActivity", "native-fg: game paced at " + budget + " fps for a "
+                    + panel + " Hz panel (" + multiplier + "x output)");
+        } else if (armed && nativeFgFpsCapHeld && nativeFgAppliedFpsLimit > 0 && nativeFgAppliedFpsLimit != budget) {
+            // The multiplier changed while armed: re-pace for the new one.
+            nativeFgAppliedFpsLimit = budget;
+            setFpsLimitEverywhere(budget);
+            Log.i("XServerDisplayActivity", "native-fg: re-paced at " + budget + " fps (" + multiplier + "x output)");
         } else if (!armed && nativeFgFpsCapHeld) {
             nativeFgFpsCapHeld = false;
             int current = (xServer != null) ? xServer.getFpsLimit() : 0;
@@ -3158,6 +2731,30 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 setFpsLimitEverywhere(nativeFgSavedFpsLimit);
             nativeFgAppliedFpsLimit = 0;
         }
+    }
+
+    /** Present budget of the armed chain: panel rate divided by the multiplier (0 when not armed). */
+    public int getNativeFgPresentBudget() {
+        if (!nativeFgFpsCapHeld) return 0;
+        int multiplier = nativeX11View != null ? nativeX11View.getFrameGenerationMultiplier() : 2;
+        if (xServerView != null && xServerView.isVulkanRendererActive()) {
+            com.winlator.cmod.renderer.vulkan.VulkanRenderer r = xServerView.getVulkanRenderer();
+            if (r != null && r.isFrameGenArmed()) multiplier = Math.max(2, r.getFrameGenStats() != null && r.getFrameGenStats().length > 0 ? Math.round(r.getFrameGenStats()[0]) : multiplier);
+        }
+        return Math.max(24, (int) Math.round(nativeFgOutputRateHz()) / Math.max(2, Math.min(4, multiplier)));
+    }
+
+    /**
+     * The rate the generated frames are really scanned out at: in X++ the window's own refresh
+     * vote (getDisplayRefreshRate), elsewhere the display's best mode. The panel's highest mode
+     * (120) is wrong when the surface runs at 60 - it halves the cap and the chain overfills.
+     */
+    private float nativeFgOutputRateHz() {
+        if (nativeX11Mode && nativeX11View != null) {
+            float r = nativeX11View.getDisplayRefreshRate();
+            if (r > 1f) return r;
+        }
+        return currentDisplayRefreshHz();
     }
 
     private void setFpsLimitEverywhere(int fpsLimit) {
@@ -3184,7 +2781,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         int value = Math.max(0, limit);
         if (nativeFgFpsCapHeld && nativeFgAppliedFpsLimit > 0) {
             nativeFgSavedFpsLimit = value;
-            if (value > 0) setFpsLimitEverywhere(value);
+            // A limit above the chain's present budget would saturate the panel again: keep the
+            // budget, the user's value comes back when frame generation is switched off.
+            if (value > 0) setFpsLimitEverywhere(Math.min(value, getNativeFgPresentBudget()));
             // value == 0 while a chain is armed: keep the automatic pace, it is what makes 2x smooth.
         } else {
             setFpsLimitEverywhere(value);
@@ -3213,12 +2812,56 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
      * process-global native state, so reading them while the Vulkan compositor presents can show a
      * previous session's stale value (a "插帧失败" left behind by a frame that has long been fixed).
      */
+    /**
+     * The panel was voted to its highest mode so refresh / multiplier has room. When the game
+     * cannot hold that pace (RC20 log: paced 45 for 90 Hz x2, game delivered 15-25), every source
+     * frame yields multiplier outputs on a panel that wants refresh/multiplier - the vblanks left
+     * over are a hitch per source frame ("stuck, then fast-forward"). After 5 s of the game
+     * staying under 80% of the pace, vote the lowest mode that still fits game x multiplier and
+     * let the refresh change re-pace (refresh / multiplier is then reachable and divides evenly).
+     */
+    private int nativeFgLowRatePolls = 0;
+    private void fitNativeFgRefreshToGame(float[] stats) {
+        if (stats == null || !nativeFgFpsCapHeld || nativeFgAppliedFpsLimit <= 0 || nativeX11View == null) return;
+        float realFps = stats[1];
+        int multiplier = Math.max(1, nativeX11View.getFrameGenerationMultiplier());
+        Display display = nativeX11View.getDisplay();
+        if (realFps <= 1f || display == null) return;
+        if (realFps >= nativeFgAppliedFpsLimit * 0.8f) { nativeFgLowRatePolls = 0; return; }
+        if (++nativeFgLowRatePolls < 6) return;    // ~3 s of HUD polls
+        nativeFgLowRatePolls = 0;
+        Display.Mode current = display.getMode();
+        float needed = realFps * multiplier;
+        float best = 0f;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() != current.getPhysicalWidth() ||
+                    mode.getPhysicalHeight() != current.getPhysicalHeight()) continue;
+            float rate = mode.getRefreshRate();
+            if (rate >= needed - 1f && (best == 0f || rate < best)) best = rate;
+        }
+        float active = display.getRefreshRate();
+        if (best > 1f && best + 1f < active) {
+            Log.i("XServerDisplayActivity", "native-fg: game holds " + realFps + " fps (< 80% of "
+                    + nativeFgAppliedFpsLimit + "); refresh vote " + active + " -> " + best
+                    + " Hz so " + multiplier + "x output fills the panel");
+            nativeX11View.setFrameGenRefreshCap(best);
+        }
+    }
+
     public float[] getFrameGenStats() {
         // X++: the native display server reports its own source/presented counters. The Java X
         // server never presents there, so both the EGL counters and the Java frame hook are 0.
         if (nativeX11Mode) {
             if (nativeX11View == null) return new float[]{0f, 0f, 0f, 0f};
+            // The HUD polls this: when the refresh vote moved the panel (60 -> 120 when WFG armed)
+            // the game's present budget changes with it - re-pace without waiting for a toggle.
+            if (nativeFgFpsCapHeld && nativeFgAppliedFpsLimit > 0) {
+                int budget = getNativeFgPresentBudget();
+                if (budget != nativeFgAppliedFpsLimit)
+                    applyNativeFgFpsCap(true, nativeX11View.getFrameGenerationMultiplier());
+            }
             float[] nativeStats = nativeX11View.getFrameGenStats();
+            fitNativeFgRefreshToGame(nativeStats);
             return nativeStats != null ? nativeStats : new float[]{0f, 0f, 0f, 0f};
         }
         // DisplayX has no frame generation, and its XServerView is not the presenter: never show the
@@ -3251,6 +2894,21 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             return new float[]{0f, 0f, 0f, 0f};
         }
         return XServerView.nativeGetFrameGenStats();
+    }
+
+    /** The real reason frame generation cannot run right now (driver gate or engine start failure), "" when fine. */
+    public String getFrameGenReason() {
+        if (xServerView != null && xServerView.isVulkanRendererActive()) {
+            com.winlator.cmod.renderer.vulkan.VulkanRenderer renderer = xServerView.getVulkanRenderer();
+            if (renderer != null) {
+                try {
+                    return renderer.getFrameGenReason();
+                } catch (UnsatisfiedLinkError e) {
+                    return "";
+                }
+            }
+        }
+        return "";
     }
 
     /** True when the Vulkan renderer runs native direct scanout: no generated frame can be inserted there. */
@@ -3855,6 +3513,45 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
     }
 
+    /**
+     * One-tap switch between the keyboard+mouse overlay and the gamepad overlay while the game
+     * keeps running. Profiles are classified by name: anything mentioning 手柄/gamepad/controller/
+     * xbox/ps/switch/joystick counts as the gamepad set, every other profile as keyboard+mouse.
+     * The toggle jumps to the first profile of the other set (cycling inside a set when the
+     * current one is already of that kind), without the full input-controls dialog.
+     */
+    private void toggleControlsMode() {
+        java.util.ArrayList<ControlsProfile> profiles = inputControlsManager.getProfiles();
+        if (profiles == null || profiles.isEmpty()) {
+            AppUtils.showToast(this, "没有可用的控制方案");
+            return;
+        }
+        ControlsProfile current = inputControlsView != null ? inputControlsView.getProfile() : null;
+        boolean currentIsGamepad = current != null && isGamepadProfile(current);
+        ControlsProfile next = null;
+        int currentIndex = current == null ? -1 : profiles.indexOf(current);
+        // Prefer the other mode; when the game runs with no overlay, start with the keyboard set.
+        for (int step = 1; step <= profiles.size(); step++) {
+            ControlsProfile candidate = profiles.get((Math.max(currentIndex, 0) + step) % profiles.size());
+            if (candidate == null) continue;
+            boolean gamepad = isGamepadProfile(candidate);
+            if (current == null ? !gamepad : (gamepad != currentIsGamepad)) { next = candidate; break; }
+        }
+        if (next == null) {
+            // Only one mode exists: cycle inside it so the tap still does something useful.
+            next = profiles.get((currentIndex + 1) % profiles.size());
+        }
+        showInputControls(next);
+        AppUtils.showToast(this, "已切换到：" + next.getName());
+    }
+
+    private static boolean isGamepadProfile(ControlsProfile profile) {
+        String name = profile.getName() == null ? "" : profile.getName().toLowerCase(java.util.Locale.ROOT);
+        return name.contains("手柄") || name.contains("gamepad") || name.contains("controller")
+                || name.contains("joystick") || name.contains("xbox") || name.contains("switch")
+                || name.contains("ps4") || name.contains("ps5") || name.contains("dualshock") || name.contains("dualsense");
+    }
+
     private void showInputControls(ControlsProfile profile) {
         inputControlsView.setVisibility(View.VISIBLE);
         inputControlsView.setShowTouchscreenControls(true);
@@ -4072,6 +3769,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             // OpenGL backend is a standalone choice (graphics settings), not tied to this driver
             // and not tied to the Wine version: EGL window surfaces are presented by this build.
             if (gladioOpenGL) {
+                // Same hygiene as the wrapper path: a container that ran Zink before (the old
+                // PanVK default) still carries Mesa's libGL.so.1.5.0 / libglapi / libGLX.so.0.0.0.
+                // Left in place they shadow the Gladio names for every client that links them
+                // directly, which is how "Gladio enabled but not deployed" looked on panvk-26.3.1.
+                removeZinkOpenGL(rootDir);
                 deployGladioOpenGL(rootDir);
             } else {
                 deployLegacyZink(rootDir);
@@ -4200,6 +3902,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         String resourceType = graphicsDriverConfig.get("resourceType");
         envVars.put("WRAPPER_RESOURCE_TYPE", resourceType);
+        // VKD3D-Proton draws its own HUD (DX12 games never see DXVK_HUD). On unless the container
+        // sets it; the keys mirror DXVK's: device/driver, fps, memory, GPU load, version, API.
+        if (!envVars.has("VKD3D_HUD") || envVars.get("VKD3D_HUD").isEmpty())
+            envVars.put("VKD3D_HUD", "developer,fps,memory,gpuload,version,api");
 
         String syncFrame = graphicsDriverConfig.get("syncFrame");
         if (syncFrame.equals("1"))

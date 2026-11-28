@@ -39,6 +39,15 @@ class FrameGen {
         /** Wall time from the real frame arriving to the generated frame being presented. */
         float latencyMs() const { return lastLatencyMs; }
         void markGeneratedPresented();
+        // Added input lag of frame generation: how long the game's newest real frame waited
+        // before it was shown (its arrival in pushReal to its own present). The older metric
+        // (real arrival to the last in-between on screen) always read about one game interval,
+        // which looked like a fault on the HUD even when the chain was perfectly on time.
+        float realFrameLatencyMs() const {
+            if (realArrivalTime.time_since_epoch().count() == 0) return 0.0f;
+            return std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - realArrivalTime).count();
+        }
         GLuint generatedTexture() const { return output.texture; }
         // A cut, a pause or a size change: the next real frame starts over (no frame is generated from across it).
         void reset() { havePrevious = false; }

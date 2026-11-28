@@ -388,17 +388,26 @@ public class WinlatorHUD extends View {
                     if (fg[3] >= 0) {
                         // 0 means the first generated frame has not finished yet; a dash is honest, 0.0 ms is not.
                         String cost = fg[3] > 0 ? String.format(java.util.Locale.US, "%.1fms", fg[3]) : "\u2014";
-                        strFps = Math.round(fg[2]) + " \u00b7 " + Math.round(fg[1]) + "\u00d7" + multiplier + " \u00b7 " + cost;
+                        // The game's own rate is the number (what the player wants to know); the frames
+                        // shown are the secondary figure. The official HUD put the shown rate first,
+                        // which read as "the game runs 58 fps" when it ran 30.
+                        strFps = Math.round(fg[1]) + " \u00b7 " + Math.round(fg[2]) + " (" + multiplier + "\u00d7)" + " \u00b7 " + cost;
                         // The delay from the real frame to its generated in-between on screen: the EGL
                         // path measures it per presented frame; other paths simply omit it.
                         if (fg.length >= 5 && fg[4] > 0)
                             strFps += " \u00b7 \u5ef6\u8fdf " + String.format(java.util.Locale.US, "%.1fms", fg[4]);
-                        // The colour and the graph follow the frames shown, as the number does.
-                        snapFps = fg[2];
+                        // The colour and the graph follow the number: the game's own rate.
+                        snapFps = fg[1];
                     } else {
                         // ZeroFG could not start (no Vulkan 1.1, a format the driver cannot use):
                         // the game's own rate stays, with the reason instead of a fake 0.0 ms.
                         strFps = Math.round(fg[1]) + " \u00b7 插帧失败";
+                        // The real gate (driver feature, Vulkan version, engine start), not a bare failure.
+                        try {
+                            String reason = ((com.winlator.cmod.XServerDisplayActivity) context).getFrameGenReason();
+                            if (reason != null && !reason.isEmpty() && !"not probed".equals(reason))
+                                strFps += "\uff1a" + reason;
+                        } catch (Throwable ignored) {}
                     }
                 }
             } catch (UnsatisfiedLinkError ignored) {}
@@ -415,7 +424,10 @@ public class WinlatorHUD extends View {
             if (gpu != snapGpu || gpuMhz != snapGpuMhz) {
                 snapGpu = gpu;
                 snapGpuMhz = gpuMhz;
-                strGpu = (gpu >= 0) ? gpu + "%" + (gpuMhz > 0 ? " · " + gpuMhz + "MHz" : "") : "N/A";
+                // Load unknown but clock known (Mali job-manager GPUs without sysfs): show the clock
+                // rather than a bare N/A.
+                strGpu = (gpu >= 0) ? gpu + "%" + (gpuMhz > 0 ? " · " + gpuMhz + "MHz" : "")
+                        : (gpuMhz > 0 ? "\u2014% · " + gpuMhz + "MHz" : "N/A");
             }
             int cpu = dataSource.cpuLoad.get();
             if (cpu != snapCpu) {

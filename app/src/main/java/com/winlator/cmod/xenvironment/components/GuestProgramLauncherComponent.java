@@ -22,6 +22,7 @@ import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.core.GPUInformation;
 import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.core.ProcessHelper;
+import com.winlator.cmod.core.WineUtils;
 import com.winlator.cmod.core.TarCompressorUtils;
 import com.winlator.cmod.core.WineInfo;
 import com.winlator.cmod.fexcore.FEXCoreManager;
@@ -46,14 +47,6 @@ import java.util.ArrayList;
 
 public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private String guestExecutable;
-    /**
-     * Non-null only for a Wayland session: WAYLAND_DISPLAY/XDG_RUNTIME_DIR point at the
-     * compositor's socket and DISPLAY stays unset, so Wine picks winewayland.drv instead of
-     * winex11.drv.
-     */
-    private java.io.File waylandRuntimeDir;
-
-    public void setWaylandRuntimeDir(java.io.File dir) { this.waylandRuntimeDir = dir; }
     private static int pid = -1;
     private String[] bindingPaths;
     private EnvVars envVars;
@@ -466,7 +459,8 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         File rootDir = imageFs.getRootDir();
 
         SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(context);
-        boolean enableBox64Logs = com.winlator.cmod.logs.LogFiles.isOn(environment.getContext(), "enable_box64_logs");
+        // Log capture was removed: Box64 never writes log files any more.
+        boolean enableBox64Logs = false;
         boolean openWithAndroidBrowser = preferences.getBoolean("open_with_android_browser", false);
         boolean shareAndroidClipboard = preferences.getBoolean("share_android_clipboard", false);
 
@@ -508,19 +502,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         execEnvVars.put("WRAPPER_CACHE_PATH", rootDir.getPath() + "/usr/var/cache");
         execEnvVars.put("WINE_NO_DUPLICATE_EXPLORER", "1");
         execEnvVars.put("PREFIX", rootDir.getPath() + "/usr");
-        final boolean waylandSession = waylandRuntimeDir != null;
-        if (waylandSession) {
-            // The compositor's socket lives in XDG_RUNTIME_DIR. No DISPLAY is set, so winex11.drv
-            // is not selected and winewayland.drv connects to wayland-0 instead.
-            execEnvVars.put("WAYLAND_DISPLAY", "wayland-0");
-            execEnvVars.put("XDG_RUNTIME_DIR", waylandRuntimeDir.getPath());
-            // Proton keeps winewayland.drv behind this gate even when the layer ships it: without
-            // the variable the driver is never tried and win32u falls through to the null driver,
-            // which creates no window at all (black screen, no Wayland client).
-            execEnvVars.put("PROTON_ENABLE_WAYLAND", "1");
-        } else {
-            execEnvVars.put("DISPLAY", ":0");
-        }
+        execEnvVars.put("DISPLAY", ":0");
         execEnvVars.put("WINE_DISABLE_FULLSCREEN_HACK", "1");
         execEnvVars.put("GST_PLUGIN_FEATURE_RANK", "ximagesink:3000");
         execEnvVars.put("ALSA_CONFIG_PATH", rootDir.getPath() + "/usr/share/alsa/alsa.conf" + ":" + rootDir.getPath() + "/usr/etc/alsa/conf.d/android_aserver.conf");
@@ -531,7 +513,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         // Upstream WinlatorMali forces GLX here, and its Proton 11 sessions do create a window
         // on this X server. Removing this was the fork's mistake: with Wine 11's default EGL
         // path the session boots, enumerates display devices and never maps a window.
-        if (!waylandSession) execEnvVars.put("WINE_X11FORCEGLX", "1");
+        execEnvVars.put("WINE_X11FORCEGLX", "1");
         execEnvVars.put("WINE_GST_NO_GL", "1");
         execEnvVars.put("SteamGameId", "0");
         execEnvVars.put("PROTON_AUDIO_CONVERT", "0");
@@ -788,6 +770,21 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             }
             Log.i(tag, "prefix update: finished in " + (System.currentTimeMillis() - t0) + " ms (wineboot exit "
                     + status + ", prefixUsable=" + installedNow + ")");
+            // wine.inf re-registers every built-in service with its default Start type, so the
+            // container's "services" selection written before this step is gone. Write it again
+            // now that wineserver has exited and flushed - otherwise "essential/aggressive"
+            // silently only lasts until the next prefix update.
+            try {
+                if (container != null) {
+                    String selection = shortcut != null
+                        ? shortcut.getExtra("startupSelection", String.valueOf(container.getStartupSelection()))
+                        : String.valueOf(container.getStartupSelection());
+                    WineUtils.changeServicesStatus(container, selection);
+                    Log.i(tag, "prefix update: services startup selection re-applied (" + selection + ")");
+                }
+            } catch (Throwable t) {
+                Log.w(tag, "prefix update: could not re-apply the services selection", t);
+            }
         } catch (Throwable t) {
             Log.w(tag, "prefix update: the step before the session failed; launching anyway", t);
         }

@@ -58,6 +58,9 @@ void vkr_dis_debug_into(VkrDis* dis, VkCommandBuffer cmd, VkImage target_image,
 void vkr_dis_forget_targets(VkrDis* dis);
 
 void vkr_dis_reset(VkrDis* dis);
+/* 0 = not built, 1 = built, 2 = unavailable (formats/shaders), -1 = no engine. */
+int vkr_dis_status(const VkrDis* dis, uint32_t* levels, uint32_t* flow_min_side,
+                   uint32_t* width, uint32_t* height);
 
 #ifdef __cplusplus
 }

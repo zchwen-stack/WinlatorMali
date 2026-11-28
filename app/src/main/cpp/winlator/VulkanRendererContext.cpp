@@ -1079,6 +1079,20 @@ int VulkanRendererContext::frameGenProblem() const {
     return ((lsfgEngineTried_ && !lsfgEngine_) || (lsfgEngine_ && lsfgEngine_->unavailable())) ? 2 : 0;
 }
 
+std::string VulkanRendererContext::frameGenReason() const {
+    // The real gate the driver failed, or the engine that could not start: the HUD shows this
+    // instead of a bare "frame generation failed", so a Mali/Vulkan-1.1 user sees why.
+    if (std::strcmp(lsfgCaps_.reason, "not probed") != 0 && !fgCapsOk()) return lsfgCaps_.reason;
+    if (fgEngineKind_.load(std::memory_order_relaxed) == 1) {
+        if (winfgEngineTried_ && !winfgEngine_) return "WFG engine could not be created";
+        if (winfgEngine_ && winfgEngine_->unavailable()) return "WFG engine failed to start on this driver";
+    } else {
+        if (lsfgEngineTried_ && !lsfgEngine_) return "LSFG engine could not be created";
+        if (lsfgEngine_ && lsfgEngine_->unavailable()) return "LSFG engine failed to start on this driver";
+    }
+    return "";
+}
+
 void VulkanRendererContext::setFrameGenEngine(int kind) {
     std::lock_guard<std::mutex> lk(renderMutex);
     const int was = fgEngineKind_.exchange(kind, std::memory_order_relaxed);

@@ -376,11 +376,7 @@ public class SettingsFragment extends Fragment {
             cbUseXR.setVisibility(View.GONE);
         }
 
-        final CheckBox cbEnableWineDebug = view.findViewById(R.id.CBEnableWineDebug);
-        cbEnableWineDebug.setChecked(preferences.getBoolean("enable_wine_debug", false));
 
-        final ArrayList<String> wineDebugChannels = new ArrayList<>(Arrays.asList(preferences.getString("wine_debug_channels", DEFAULT_WINE_DEBUG_CHANNELS).split(",")));
-        loadWineDebugChannels(view, wineDebugChannels);
 
         final CheckBox cbDownloadBoost = view.findViewById(R.id.CBDownloadBoost);
         if (cbDownloadBoost != null) {
@@ -388,19 +384,6 @@ public class SettingsFragment extends Fragment {
             cbDownloadBoost.setOnCheckedChangeListener((btn, isChecked) ->
                     preferences.edit().putBoolean("cn_download_boost", isChecked).apply());
         }
-
-        final CheckBox cbEnableBox64Logs = view.findViewById(R.id.CBEnableBox64Logs);
-        cbEnableBox64Logs.setChecked(preferences.getBoolean("enable_box64_logs", false));
-
-        final CheckBox cbEnablePanVKContainerLog = view.findViewById(R.id.CBEnablePanVKContainerLog);
-        if (cbEnablePanVKContainerLog != null)
-            cbEnablePanVKContainerLog.setChecked(
-                    com.winlator.cmod.core.ContainerLogger.isEnabled(requireContext()));
-
-        final CheckBox cbFullWineDebug = view.findViewById(R.id.CBFullWineDebug);
-        if (cbFullWineDebug != null)
-            cbFullWineDebug.setChecked(preferences.getBoolean(
-                    com.winlator.cmod.core.ContainerLogger.PREF_FULL_WINE_DEBUG, false));
 
         final TextView tvCursorSpeed = view.findViewById(R.id.TVCursorSpeed);
         final SeekBar sbCursorSpeed = view.findViewById(R.id.SBCursorSpeed);
@@ -533,42 +516,6 @@ public class SettingsFragment extends Fragment {
             ContentDialog.confirm(context, R.string.do_you_want_to_reinstall_imagefs, () -> ImageFsInstaller.installFromAssets((MainActivity) getActivity()));
         });
 
-        // PanVK diagnostic log export (Advanced tab) — shares the loader/Mesa
-        // stderr collected during the last PanVK session.
-        View btnExport = view.findViewById(R.id.BTExportPanVKLog);
-        if (btnExport != null) btnExport.setOnClickListener(v -> {
-            Context ctx = getContext();
-            if (ctx == null) return;
-            File crashLog = new File(ctx.getFilesDir(), "crash.log");
-            File driverLog = new File(ctx.getFilesDir(), "driver_stderr.log");
-            File containerLog = new File(ctx.getFilesDir(),
-                    com.winlator.cmod.core.ContainerLogger.LOG_FILE_NAME);
-            java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
-            // The manifest FileProvider authority is ${applicationId}.tileprovider —
-            // a mismatch here makes getUriForFile throw (the crash on tap).
-            String authority = ctx.getPackageName() + ".tileprovider";
-            if (crashLog.isFile() && crashLog.length() > 0)
-                uris.add(androidx.core.content.FileProvider.getUriForFile(ctx, authority, crashLog));
-            if (driverLog.isFile() && driverLog.length() > 0)
-                uris.add(androidx.core.content.FileProvider.getUriForFile(ctx, authority, driverLog));
-            if (containerLog.isFile() && containerLog.length() > 0)
-                uris.add(androidx.core.content.FileProvider.getUriForFile(ctx, authority, containerLog));
-            if (uris.isEmpty()) {
-                com.winlator.cmod.core.AppUtils.showToast(ctx, "暂无崩溃或驱动日志");
-                return;
-            }
-            try {
-                Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
-                intent.setType("text/plain");
-                intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                ctx.startActivity(Intent.createChooser(intent, "PanVK 诊断日志（含崩溃栈）"));
-            } catch (Exception e) {
-                com.winlator.cmod.core.AppUtils.showToast(ctx, "分享失败: " + e);
-            }
-        });
-
-        setupLogCaptureControls(view);
         setupLsfgImport(view);
 
         view.findViewById(R.id.BTConfirm).setOnClickListener((v) -> {
@@ -580,12 +527,6 @@ public class SettingsFragment extends Fragment {
             editor.putBoolean("use_dri3", cbUseDRI3.isChecked());
             editor.putBoolean("use_xr", cbUseXR.isChecked());
             editor.putFloat("cursor_speed", sbCursorSpeed.getProgress() / 100.0f);
-            editor.putBoolean("enable_wine_debug", cbEnableWineDebug.isChecked());
-            editor.putBoolean("enable_box64_logs", cbEnableBox64Logs.isChecked());
-            if (cbEnablePanVKContainerLog != null)
-                editor.putBoolean(com.winlator.cmod.core.ContainerLogger.PREF_ENABLED, cbEnablePanVKContainerLog.isChecked());
-            if (cbFullWineDebug != null)
-                editor.putBoolean(com.winlator.cmod.core.ContainerLogger.PREF_FULL_WINE_DEBUG, cbFullWineDebug.isChecked());
             editor.putBoolean("cursor_lock", cbCursorLock.isChecked()); // Save cursor lock state
             editor.putBoolean("xinput_toggle", cbXinputToggle.isChecked()); // Save xinput toggle state
             editor.putBoolean("enable_file_provider", cbEnableFileProvider.isChecked());
@@ -602,11 +543,8 @@ public class SettingsFragment extends Fragment {
 
             editor.putString("downloadable_contents_url", etDownloadableContentsURL.getText().toString());
 
-            if (!wineDebugChannels.isEmpty()) {
-                editor.putString("wine_debug_channels", String.join(",", wineDebugChannels));
-            } else if (preferences.contains("wine_debug_channels")) {
-                editor.remove("wine_debug_channels");
-            }
+            // Wine debug channel editor was removed with the log capture; drop a stale value.
+            if (preferences.contains("wine_debug_channels")) editor.remove("wine_debug_channels");
 
             saveCustomApiKeySettings(editor);
 
@@ -665,9 +603,6 @@ public class SettingsFragment extends Fragment {
         applyFieldSetLabelStyle(xServerLabel, isDarkMode);
 
         // Advanced tab labels
-        TextView logsLabel = view.findViewById(R.id.TVLogs);
-        applyFieldSetLabelStyle(logsLabel, isDarkMode);
-
         TextView experimentalLabel = view.findViewById(R.id.TVExperimental);
         applyFieldSetLabelStyle(experimentalLabel, isDarkMode);
 
@@ -858,55 +793,6 @@ public class SettingsFragment extends Fragment {
 
         // Start activity for result based on the provided request code
         getActivity().startActivityFromFragment(this, intent, requestCode);
-    }
-
-
-    private void loadWineDebugChannels(final View view, final ArrayList<String> debugChannels) {
-        final Context context = getContext();
-        LinearLayout container = view.findViewById(R.id.LLWineDebugChannels);
-        container.removeAllViews();
-
-        LayoutInflater inflater = LayoutInflater.from(context);
-        View itemView = inflater.inflate(R.layout.wine_debug_channel_list_item, container, false);
-        itemView.findViewById(R.id.TextView).setVisibility(View.GONE);
-        itemView.findViewById(R.id.BTRemove).setVisibility(View.GONE);
-
-        View addButton = itemView.findViewById(R.id.BTAdd);
-        addButton.setVisibility(View.VISIBLE);
-        addButton.setOnClickListener((v) -> {
-            JSONArray jsonArray = null;
-            try {
-                jsonArray = new JSONArray(FileUtils.readString(context, "wine_debug_channels.json"));
-            }
-            catch (JSONException e) {}
-
-            final String[] items = ArrayUtils.toStringArray(jsonArray);
-            ContentDialog.showMultipleChoiceList(context, R.string.wine_debug_channel, items, (selectedPositions) -> {
-                for (int selectedPosition : selectedPositions) if (!debugChannels.contains(items[selectedPosition])) debugChannels.add(items[selectedPosition]);
-                loadWineDebugChannels(view, debugChannels);
-            });
-        });
-
-        View resetButton = itemView.findViewById(R.id.BTReset);
-        resetButton.setVisibility(View.VISIBLE);
-        resetButton.setOnClickListener((v) -> {
-            debugChannels.clear();
-            debugChannels.addAll(Arrays.asList(DEFAULT_WINE_DEBUG_CHANNELS.split(",")));
-            loadWineDebugChannels(view, debugChannels);
-        });
-        container.addView(itemView);
-
-        for (int i = 0; i < debugChannels.size(); i++) {
-            itemView = inflater.inflate(R.layout.wine_debug_channel_list_item, container, false);
-            TextView textView = itemView.findViewById(R.id.TextView);
-            textView.setText(debugChannels.get(i));
-            final int index = i;
-            itemView.findViewById(R.id.BTRemove).setOnClickListener((v) -> {
-                debugChannels.remove(index);
-                loadWineDebugChannels(view, debugChannels);
-            });
-            container.addView(itemView);
-        }
     }
 
     public static void resetEmulatorsVersion(AppCompatActivity activity) {
@@ -1106,116 +992,6 @@ public class SettingsFragment extends Fragment {
                 }
             });
         }, "lsfg-dll-import").start();
-    }
-
-    /**
-     * Wires the "高级 → 日志" one-tap capture.
-     *
-     * <p>Shizuku is optional: its status is shown live, the grant button asks for
-     * access (the Shizuku app shows the dialog), and the capture button keeps
-     * working without it — it then only reads this app's own logcat lines, which
-     * is still enough to see the compositor, the renderer and the container
-     * stderr, just not other processes'.
-     */
-    private void setupLogCaptureControls(View view) {
-        final TextView tvStatus = view.findViewById(R.id.TVShizukuStatus);
-        final Button btGrant = view.findViewById(R.id.BTShizukuGrant);
-        final Button btCapture = view.findViewById(R.id.BTCaptureFullLog);
-        if (tvStatus == null || btCapture == null) return;
-
-        refreshShizukuStatus(tvStatus);
-
-        if (btGrant != null) btGrant.setOnClickListener(v -> {
-            if (!com.winlator.cmod.core.ShizukuBridge.isInstalledAndRunning()) {
-                AppUtils.showToast(getContext(), "未检测到正在运行的 Shizuku，请先在 Shizuku 中启动服务");
-                return;
-            }
-            if (com.winlator.cmod.core.ShizukuBridge.hasPermission()) {
-                AppUtils.showToast(getContext(), "已获得 Shizuku 授权");
-                refreshShizukuStatus(tvStatus);
-                return;
-            }
-            if (!com.winlator.cmod.core.ShizukuBridge.requestPermission()) {
-                AppUtils.showToast(getContext(), "无法发起授权请求；请确认已安装 Shizuku");
-            } else {
-                // The dialog is asynchronous and owned by the Shizuku app: poll the
-                // grant state for a short while instead of guessing a delay.
-                v.postDelayed(() -> refreshShizukuStatus(tvStatus), 1200);
-                v.postDelayed(() -> refreshShizukuStatus(tvStatus), 3500);
-            }
-        });
-
-        btCapture.setOnClickListener(v -> {
-            Context ctx = getContext();
-            if (ctx == null) return;
-            final PreloaderDialog dialog = new PreloaderDialog(getActivity());
-            dialog.showOnUiThread("正在抓取日志…");
-            btCapture.setEnabled(false);
-            new Thread(() -> {
-                File report = null;
-                File out = null;
-                try {
-                    report = com.winlator.cmod.core.LogExporter.capture(ctx);
-                    out = com.winlator.cmod.core.LogExporter.zip(ctx, report);
-                } catch (Throwable t) {
-                    android.util.Log.e("SettingsFragment", "log capture failed", t);
-                } finally {
-                    dialog.closeOnUiThread();
-                    final File result = out;
-                    final boolean shizuku = com.winlator.cmod.core.ShizukuBridge.isReady();
-                    if (getActivity() != null) getActivity().runOnUiThread(() -> {
-                        btCapture.setEnabled(true);
-                        refreshShizukuStatus(tvStatus);
-                        if (result == null) {
-                            AppUtils.showToast(getContext(), "抓取失败，请检查存储空间");
-                        } else {
-                            AppUtils.showToast(getContext(), shizuku
-                                    ? "已生成全量日志（Shizuku 全设备）"
-                                    : "已生成日志（仅本应用；授权 Shizuku 可抓全设备）");
-                            shareLog(ctx, result);
-                        }
-                    });
-                }
-            }, "winlator-log-capture").start();
-        });
-
-        // X11 display layer capture: screenshot + SurfaceFlinger layers + window dumps.
-        // The guest X window tree needs a live session, so the in-session drawer item
-        // "黑屏诊断抓取" is the complete variant; this one still captures the layer
-        // that is on screen right now.
-        final Button btX11 = view.findViewById(R.id.BTCaptureX11Layer);
-        if (btX11 != null) btX11.setOnClickListener(v -> {
-            Context ctx = getContext();
-            if (ctx == null) return;
-            final PreloaderDialog dialog = new PreloaderDialog(getActivity());
-            dialog.showOnUiThread("正在抓取 X11 显示层…");
-            btX11.setEnabled(false);
-            new Thread(() -> {
-                File out = null;
-                try {
-                    File report = com.winlator.cmod.core.LogExporter.capture(ctx, null);
-                    out = com.winlator.cmod.core.LogExporter.zip(ctx, report);
-                } catch (Throwable t) {
-                    android.util.Log.e("SettingsFragment", "x11 capture failed", t);
-                } finally {
-                    dialog.closeOnUiThread();
-                    final File result = out;
-                    final boolean shizuku = com.winlator.cmod.core.ShizukuBridge.isReady();
-                    if (getActivity() != null) getActivity().runOnUiThread(() -> {
-                        btX11.setEnabled(true);
-                        refreshShizukuStatus(tvStatus);
-                        if (result == null) {
-                            AppUtils.showToast(getContext(), "抓取失败，请检查存储空间");
-                        } else {
-                            AppUtils.showToast(getContext(), shizuku
-                                    ? "已抓取 X11 显示层；黑屏时请在会话内菜单里抓取（含窗口树）"
-                                    : "未授权 Shizuku：没有截图与 SurfaceFlinger 图层");
-                            shareLog(ctx, result);
-                        }
-                    });
-                }
-            }, "winlator-x11-capture").start();
-        });
     }
 
     private void refreshShizukuStatus(TextView tvStatus) {

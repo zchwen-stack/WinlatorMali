@@ -104,8 +104,14 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
 {
     VkCommandBufferBeginInfo bi{};
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    if (vk_.BeginCommandBuffer(cb, &bi) != VK_SUCCESS)
-        throw std::runtime_error("begin cb");
+    if (vk_.BeginCommandBuffer(cb, &bi) != VK_SUCCESS) {
+        // A buffer left in the recording state by an earlier aborted record (or a driver that
+        // refuses the begin) must be reset, otherwise every following frame fails the same way.
+        vk_.ResetCommandBuffer(cb, 0);
+        if (vk_.BeginCommandBuffer(cb, &bi) != VK_SUCCESS)
+            throw std::runtime_error("begin cb");
+    }
+    if (useFrameGeneration) fgProfileBegin(cb);
 
 #ifdef LUDASHI_NATIVE_X11
     beginNativeGpuTiming(cb);
@@ -168,6 +174,16 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
     }
 
     const bool cursorDrawn = curVis && cursorImg != VK_NULL_HANDLE && cursorDS != VK_NULL_HANDLE;
+    // Frame generation: the cursor must not be in the DIS source (interpolated cursor = ghost
+    // trail and flicker around the pointer); it is drawn on every output image instead.
+    fgCursorOnOutputs = useFrameGeneration && cursorDrawn &&
+        (fgOverlayPass != VK_NULL_HANDLE || fgOverlayPassTarget != VK_NULL_HANDLE);
+    if (useFrameGeneration) {
+        fgOx = ox; fgOy = oy; fgSx = sx; fgSy = sy; fgCw = cw; fgCh = ch;
+        fgCurHotX = curHotX; fgCurHotY = curHotY; fgCurW = curW; fgCurH = curH;
+        fgPtrX = ptrX; fgPtrY = ptrY;
+    }
+    const bool drawCursorHere = cursorDrawn && !fgCursorOnOutputs;
     const bool hasCursorCopy = hasCursorUpload && cursorImg != VK_NULL_HANDLE &&
                                cursorUpload != VK_NULL_HANDLE;
     if (hasCursorCopy) {
@@ -282,6 +298,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
 
     float rotCosR, rotSinR;
     getPreRotationCosSin(rotCosR, rotSinR);
+    if (useFrameGeneration) { fgRotCosR = rotCosR; fgRotSinR = rotSinR; }
 
 #ifdef LUDASHI_NATIVE_X11
     if (!splitCursor || !nativeSceneReplay) {
@@ -397,7 +414,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         vk_.CmdExecuteCommands(cb, 1, &nativeSceneCommand);
     }
 #endif
-    if (cursorDrawn) {
+    if (drawCursorHere) {
 #ifdef LUDASHI_NATIVE_X11
         if (splitCursor) {
             cb = nativeCursorCommands[currentFrame]; beginSecondary(cb);
@@ -425,7 +442,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
     }
 
 #ifdef LUDASHI_NATIVE_X11
-    if (splitCursor && cursorDrawn) {
+    if (splitCursor && drawCursorHere) {
         if (vk_.EndCommandBuffer(cb) != VK_SUCCESS)
             throw std::runtime_error("end native cursor secondary");
         cb = primary;
@@ -435,17 +452,62 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
     vk_.CmdEndRenderPass(cb);
 
     if (useFrameGeneration) {
+        fgProfileTs(cb, 1);
         FrameGenTarget& realTarget = frameGenTargets[currentFrame];
+        if (generatedCount > 0 && !frameGenSwapchainStorage && !fgEngineVerified) {
+            // Safety net (Mali, RC19): every generated target starts as a copy of the real
+            // frame. If the engine's compute did not (fully) write an output on this driver,
+            // the in-between degrades to the current frame - never a black or stale image
+            // alternating with the real one, which is the "whole screen flashes / everything
+            // that moves flickers" report. A written output simply overwrites the copy.
+            for (uint32_t generation = 0; generation < generatedCount; generation++) {
+                const uint32_t targetIndex = MAX_FRAMES_IN_FLIGHT + generation;
+                FrameGenTarget& target = frameGenTargets[targetIndex];
+                transition(cb, target.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                           0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                           VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+                VkImageCopy copy{};
+                copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                copy.extent = {target.width, target.height, 1};
+                vk_.CmdCopyImage(cb, realTarget.image, VK_IMAGE_LAYOUT_GENERAL,
+                                 target.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+                transition(cb, target.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                           VK_ACCESS_TRANSFER_WRITE_BIT,
+                           VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+            }
+        }
+        fgProfileTs(cb, 2);
         processFrameGeneration(cb, realTarget.image, generatedCount);
+        fgProfileTs(cb, 3);
         if (frameGenSwapchainStorage && generatedCount > 0) {
             generateFrameGeneration(cb, 0, 0, swapchainImages[imgIdx], swapchainViews[imgIdx]);
             transitionGeneratedSwapchainImage(cb, swapchainImages[imgIdx]);
+            if (fgCursorOnOutputs && imgIdx < swapchainFBs.size()) {
+                // Direct path: the cursor has to go onto the swapchain image itself.
+                transition(cb, swapchainImages[imgIdx], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                           VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                           VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+                drawFrameGenCursorOverlay(cb, swapchainFBs[imgIdx], swapchainExt.width, swapchainExt.height, fgOverlayPass);
+            }
         } else {
             for (uint32_t generation = 0; generation < generatedCount; generation++) {
                 const uint32_t targetIndex = MAX_FRAMES_IN_FLIGHT + generation;
                 FrameGenTarget& generatedTarget = frameGenTargets[targetIndex];
                 generateFrameGeneration(cb, generation, targetIndex,
                                         generatedTarget.image, generatedTarget.view);
+            }
+            fgProfileTs(cb, 4);
+            // Output 0 (the first present) is copied here, so its cursor must be drawn here too:
+            // since RC19 only the loop outputs (1..n) got the overlay, and the cursor blinked at
+            // half the chain rate - the "mouse flickers" report.
+            if (fgCursorOnOutputs) {
+                const uint32_t overlayCount = generatedCount > 0 ? generatedCount : 1;
+                for (uint32_t generation = 0; generation < overlayCount; generation++)
+                    overlayFrameGenCursorOnTarget(cb, generatedCount > 0
+                        ? frameGenTargets[MAX_FRAMES_IN_FLIGHT + generation] : realTarget);
             }
             const FrameGenTarget& firstOutput = generatedCount > 0
                 ? frameGenTargets[MAX_FRAMES_IN_FLIGHT]
@@ -456,6 +518,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             copyFrameGenTarget(cb, firstOutput, swapchainImages[imgIdx]);
         }
+        fgProfileTs(cb, 5);
     }
 
 #ifdef LUDASHI_NATIVE_X11

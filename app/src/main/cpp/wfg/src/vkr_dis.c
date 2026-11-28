@@ -2656,6 +2656,16 @@ void vkr_dis_forget_targets(VkrDis* d) {
     if (d) memset(d->interp_targets, 0, sizeof(d->interp_targets));
 }
 
+int vkr_dis_status(const VkrDis* d, uint32_t* levels, uint32_t* flow_min_side,
+                    uint32_t* width, uint32_t* height) {
+    if (!d) return -1;
+    if (levels) *levels = d->levels;
+    if (flow_min_side) *flow_min_side = d->flow_min_side;
+    if (width) *width = d->built_extent.width;
+    if (height) *height = d->built_extent.height;
+    return d->unavailable ? 2 : d->built ? 1 : 0;
+}
+
 void vkr_dis_reset(VkrDis* d) {
     if (!d) return;
     d->frame_count = 0;

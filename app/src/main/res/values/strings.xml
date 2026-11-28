@@ -11,6 +11,11 @@
     <string name="shortcuts">快捷方式</string>
     <string name="containers">容器</string>
     <string name="input_controls">输入控制</string>
+    <string name="tv_home_subtitle">REMAKE-RC9 · 横屏 TV 布局 · %1$s</string>
+    <string name="tv_home_community">社区配置</string>
+    <string name="tv_home_unavailable">该功能当前不可用</string>
+    <string name="tv_home">首页</string>
+    <string name="toggle_controls_mode">切换操控：键鼠 ⇄ 手柄</string>
     <string name="no_items_to_display">暂无内容</string>
     <string name="new_container">新建容器</string>
     <string name="edit_container">编辑容器</string>
@@ -714,8 +719,9 @@
     <string name="updated">已更新</string>
     <string name="no_notes_available">暂无说明。</string>
     <string name="driver_details">驱动详情</string>
-    <string name="update_driver_initial_confirm">要更新 %1$s 吗？\n\n请确认文件名完全一致，且是有效的 .tzst 归档。</string>
+    <string name="update_driver_initial_confirm">要更新 %1$s 吗？\n\n请选择 .tzst 归档（或内含 .tzst 的 .zip）。文件名可以不同，包内容会被自动识别并按本槽位的标准布局重新打包。</string>
     <string name="update_driver_confirm">确定要用所选文件替换 %1$s 吗？\n\n这会覆盖当前版本。</string>
+    <string name="update_driver_confirm_anyname">所选文件名为 %1$s，与 %2$s 不同。\n\n将自动识别包内容（libvulkan_panfrost.so / ICD 清单）并作为 %2$s 安装，继续吗？</string>
     <string name="driver_file_mismatch">驱动文件不匹配</string>
     <string name="unable_to_determine_filename">无法确定文件名</string>
     <string name="search_cover_art">搜索封面图</string>

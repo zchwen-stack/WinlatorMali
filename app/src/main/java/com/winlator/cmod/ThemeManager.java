@@ -332,7 +332,7 @@ public final class ThemeManager {
         int id = tv.getId();
         return id == R.id.TVDesktop || id == R.id.TVDirectInput || id == R.id.TVDirectX ||
                id == R.id.TVGeneral || id == R.id.TVBox64 || id == R.id.TVFEXCore ||
-               id == R.id.TVSystem || id == R.id.TVImageFs || id == R.id.TVLogs ||
+               id == R.id.TVSystem || id == R.id.TVImageFs ||
                id == R.id.TVExperimental || id == R.id.TVSound || id == R.id.TVTheme ||
                id == R.id.TVShortcutSettings || id == R.id.TVCustomApiKey || id == R.id.TVXServer ||
                id == R.id.TVGeneralDisplay || id == R.id.TVGraphicsRendering || id == R.id.TVSystemAudio ||

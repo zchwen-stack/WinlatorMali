@@ -17,3 +17,7 @@ void vkr_wfg_process(VkrWfg* engine, VkCommandBuffer cmd, VkImage source,
 void vkr_wfg_generate_into(VkrWfg* engine, VkCommandBuffer cmd, uint32_t generation,
                             VkImage target, VkImageView view, uint32_t width, uint32_t height);
 void vkr_wfg_forget_targets(VkrWfg* engine);
+
+/* Mirrors vkr_dis_status for the WFG engine (0 not built, 1 built, 2 unavailable). */
+int vkr_wfg_status(const VkrWfg* engine, uint32_t* levels, uint32_t* flow_min_side,
+                   uint32_t* width, uint32_t* height);

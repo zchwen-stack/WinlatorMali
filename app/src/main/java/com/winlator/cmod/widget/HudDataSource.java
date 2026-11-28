@@ -18,6 +18,9 @@ public class HudDataSource {
     public final AtomicInteger gpuLoad       = new AtomicInteger(-1);
     public final AtomicInteger gpuClockMhz   = new AtomicInteger(-1);
     private final MaliGpuCounters maliCounters = new MaliGpuCounters();
+    private String gpuFreqPath = null;        // devfreq cur_freq of the GPU (Hz), for the MHz column
+    private boolean gpuFreqScanned = false;
+    private String gpuSourceLogged = "";
     private final int[] maliSample = new int[2];
     public final AtomicInteger cpuLoad       = new AtomicInteger(-1);
     public final AtomicInteger batteryMw     = new AtomicInteger(-1);
@@ -100,6 +103,9 @@ public class HudDataSource {
             handler = new Handler(thread.getLooper());
             gpuFailed = false;
             gpuPath = null;
+            gpuFreqPath = null;
+            gpuFreqScanned = false;
+            gpuSourceLogged = "";
         }
         handler.removeCallbacksAndMessages(null);
         handler.post(this::poll);
@@ -125,13 +131,14 @@ public class HudDataSource {
         if (maliCounters.read(maliSample)) {
             gpuLoad.set(maliSample[0]);
             gpuClockMhz.set(maliSample[1]);
+            noteGpuSource("Mali hardware counters (/dev/mali0)");
             return;
         }
-        if (gpuFailed) return;
+        if (gpuFailed) { pollGpuClock(); return; }
 
         if (gpuPath != null) {
             int v = gpuPath.equals(GPU_BUSY) ? readGpuBusy() : (gpuPath.endsWith("gpuinfo") ? readGpuInfo(gpuPath) : readPercent(gpuPath));
-            if (v >= 0) { gpuLoad.set(v); return; }
+            if (v >= 0) { gpuLoad.set(v); pollGpuClock(); return; }
             gpuPath = null;
         }
 
@@ -140,14 +147,36 @@ public class HudDataSource {
             gpuPath = path;
             int v = path.equals(GPU_BUSY) ? readGpuBusy() : (path.endsWith("gpuinfo") ? readGpuInfo(path) : readPercent(path));
             gpuLoad.set(v >= 0 ? v : 0);
+            noteGpuSource(gpuPath);
+            pollGpuClock();
             return;
         }
 
         int v = readGpuBusy();
-        if (v >= 0) { gpuPath = GPU_BUSY; gpuLoad.set(v); return; }
+        if (v >= 0) { gpuPath = GPU_BUSY; gpuLoad.set(v); noteGpuSource(GPU_BUSY); pollGpuClock(); return; }
 
+        // No load source (Mali job-manager GPUs: no CSF counters, and MediaTek/ColorOS block the
+        // sysfs files). The devfreq clock is usually still readable: show it instead of N/A.
         gpuFailed = true;
         gpuLoad.set(-1);
+        pollGpuClock();
+        noteGpuSource(gpuClockMhz.get() > 0 ? "devfreq clock only (load unavailable)" : "none - load and clock unreadable");
+    }
+
+    private void pollGpuClock() {
+        if (gpuFreqPath == null) {
+            if (gpuFreqScanned) return;
+            gpuFreqScanned = true;
+            String dir = findDevfreqDir();
+            if (dir != null) {
+                File f = new File(dir, "cur_freq");
+                if (f.isFile() && f.canRead()) gpuFreqPath = f.getPath();
+            }
+        }
+        if (gpuFreqPath != null) {
+            int mhz = readFreqMhz(gpuFreqPath);
+            if (mhz > 0) gpuClockMhz.set(mhz);
+        }
     }
 
     private String findGpuPath() {
@@ -232,9 +261,45 @@ public class HudDataSource {
         try (BufferedReader r = new BufferedReader(new FileReader(path))) {
             String l = r.readLine();
             if (l == null) return -1;
-            int val = Integer.parseInt(l.trim().replaceAll("[^0-9]", ""));
+            String t = l.trim();
+            // devfreq "load" is "<percent>@<freq Hz>" (e.g. "37@650000000"): the old code kept every
+            // digit and read 37650000000, so every devfreq source was rejected and the HUD showed N/A.
+            int at = t.indexOf('@');
+            if (at > 0) t = t.substring(0, at);
+            int val = Integer.parseInt(t.replaceAll("[^0-9]", ""));
             return (val >= 0 && val <= 100) ? val : -1;
         } catch (Exception e) { return -1; }
+    }
+
+    private int readFreqMhz(String path) {
+        try (BufferedReader r = new BufferedReader(new FileReader(path))) {
+            String l = r.readLine();
+            if (l == null) return -1;
+            long hz = Long.parseLong(l.trim().replaceAll("[^0-9]", ""));
+            if (hz <= 0) return -1;
+            if (hz < 1000000L) hz *= 1000L;          // some kernels report kHz
+            return (int) Math.min(9999, hz / 1000000L);
+        } catch (Exception e) { return -1; }
+    }
+
+    /** devfreq entry of the GPU (names like mali, mali0, soc:mali, 1c500000.mali, gpudvfs). */
+    private String findDevfreqDir() {
+        try {
+            File devfreqDir = new File("/sys/class/devfreq");
+            File[] subdirs = devfreqDir.isDirectory() ? devfreqDir.listFiles() : null;
+            if (subdirs == null) return null;
+            for (File dir : subdirs) {
+                String n = dir.getName().toLowerCase();
+                if (n.contains("mali") || n.contains("gpu")) return dir.getPath();
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private void noteGpuSource(String source) {
+        if (source.equals(gpuSourceLogged)) return;
+        gpuSourceLogged = source;
+        android.util.Log.i("HudDataSource", "GPU load/clock source: " + source);
     }
 
     private int readGpuBusy() {

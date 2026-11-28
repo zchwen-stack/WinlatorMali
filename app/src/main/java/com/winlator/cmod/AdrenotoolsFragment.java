@@ -111,8 +111,16 @@ public class AdrenotoolsFragment extends Fragment {
                 && data != null && data.getData() != null) {
             Uri uri = data.getData();
             String driver = adrenotoolsManager.installDriver(uri);
-            if (!driver.isEmpty())
+            if (!driver.isEmpty()) {
                 ((DriversAdapter) recyclerView.getAdapter()).addItem(driver);
+                com.winlator.cmod.core.AppUtils.showToast(getContext(), "已安装驱动：" + driver);
+            } else {
+                // Never fail silently: an imported package that is not shown is exactly what
+                // "installed but the driver is missing from the list" looked like.
+                String reason = adrenotoolsManager.getLastInstallError();
+                com.winlator.cmod.core.AppUtils.showToast(getContext(),
+                        "驱动安装失败：" + (reason == null || reason.isEmpty() ? "无法读取所选文件" : reason));
+            }
         }
     }
 

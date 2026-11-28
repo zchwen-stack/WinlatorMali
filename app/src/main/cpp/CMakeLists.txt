@@ -135,12 +135,6 @@ target_link_libraries(fakeinput
 
 add_subdirectory(gladiorenderer)
 
-# Embedded Wayland compositor (bannerwayland): libwayland-server runs in-process so a guest
-# launched through winewayland.drv presents its dmabufs into it, and the compositor presents them
-# onto the SurfaceView through Vulkan. Loaded by WaylandCompositor.java when a container's display
-# backend is "wayland".
-add_subdirectory(waylandcomp)
-
 # X++ display server (ported from Winlator-Ludashi): wfg provides the Win-FG
 # frame-generation descriptors and libludashix11 embeds the Vulkan/EGL/DisplayX
 # renderers under winlator/renderer/vulkan.  The existing targets above are

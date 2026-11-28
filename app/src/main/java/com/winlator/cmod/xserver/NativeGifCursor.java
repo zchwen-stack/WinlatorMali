@@ -44,6 +44,13 @@ public final class NativeGifCursor {
     public NativeGifCursor(NativeX11View view, Context context) {
         this.view = view;
         this.context = context;
+        // Under X++ no GifCursorEngine instance exists, so the saved cursor size would never be
+        // loaded (the engine reads the preference only in its constructor). Load it here.
+        try {
+            float saved = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                    .getFloat(GifCursorEngine.PREF_SCALE, 1.0f);
+            GifCursorEngine.setCursorScale(saved);
+        } catch (Throwable ignored) {}
     }
 
     public void start() {
@@ -111,9 +118,17 @@ public final class NativeGifCursor {
         Movie movie = movieFor(gif);
         if (movie == null) return;
 
-        if (frame == null || frame.getWidth() != cursorWidth || frame.getHeight() != cursorHeight) {
+        // Cursor size setting (gif_cursor_scale): the X11 renderers scale the cursor when they
+        // composite it, but X++ draws the override frame 1:1, so the scale has to be baked into
+        // the frame itself. Read live every tick so the settings spinner applies at once.
+        float cs = GifCursorEngine.getCursorScale();
+        if (cs < 0.5f) cs = 0.5f; else if (cs > 3.0f) cs = 3.0f;
+        int outW = Math.max(4, Math.min(256, Math.round(cursorWidth * cs)));
+        int outH = Math.max(4, Math.min(256, Math.round(cursorHeight * cs)));
+
+        if (frame == null || frame.getWidth() != outW || frame.getHeight() != outH) {
             if (frame != null) frame.recycle();
-            frame = Bitmap.createBitmap(cursorWidth, cursorHeight, Bitmap.Config.ARGB_8888);
+            frame = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
         }
         frame.eraseColor(0);
 
@@ -124,9 +139,9 @@ public final class NativeGifCursor {
         Canvas canvas = new Canvas(frame);
         int mw = movie.width(), mh = movie.height();
         if (mw > 0 && mh > 0) {
-            float scale = Math.min((float) cursorWidth / mw, (float) cursorHeight / mh);
-            float dx = (cursorWidth - mw * scale) * 0.5f;
-            float dy = (cursorHeight - mh * scale) * 0.5f;
+            float scale = Math.min((float) outW / mw, (float) outH / mh);
+            float dx = (outW - mw * scale) * 0.5f;
+            float dy = (outH - mh * scale) * 0.5f;
             canvas.save();
             canvas.translate(dx, dy);
             canvas.scale(scale, scale);
@@ -134,9 +149,9 @@ public final class NativeGifCursor {
             canvas.restore();
         }
 
-        int[] out = new int[cursorWidth * cursorHeight];
-        frame.getPixels(out, 0, cursorWidth, 0, 0, cursorWidth, cursorHeight);
-        view.setGifCursorFrame(out, cursorWidth, cursorHeight);
+        int[] out = new int[outW * outH];
+        frame.getPixels(out, 0, outW, 0, 0, outW, outH);
+        view.setGifCursorFrame(out, outW, outH);
     }
 
     private Movie movieFor(String gif) {

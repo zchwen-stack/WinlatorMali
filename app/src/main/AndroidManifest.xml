@@ -64,7 +64,7 @@
         <activity
             android:name="com.winlator.cmod.MainActivity"
             android:theme="@style/AppTheme.Dark"
-            android:screenOrientation="user"
+            android:screenOrientation="fullUser"
             android:exported="true"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation">
             <intent-filter>
@@ -77,7 +77,7 @@
         <activity
             android:name="com.winlator.cmod.store.SteamStoreActivity"
             android:theme="@style/AppTheme.Dark"
-            android:screenOrientation="user"
+            android:screenOrientation="fullUser"
             android:exported="false" />
 
         <!-- Invisible, own task, never in recents: being the USB_DEVICE_ATTACHED target for a
@@ -117,7 +117,7 @@
         <activity
             android:name="com.winlator.cmod.ExternalControllerBindingsActivity"
             android:theme="@style/AppTheme"
-            android:screenOrientation="user"
+            android:screenOrientation="fullUser"
             android:exported="false" />
 
 

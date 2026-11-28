@@ -32,3 +32,6 @@ bin/
 *.p12
 *.pem
 
+
+# Gitee/GitHub 100MB limit: distributed via release assets
+app/src/main/assets/imagefs.tzst
