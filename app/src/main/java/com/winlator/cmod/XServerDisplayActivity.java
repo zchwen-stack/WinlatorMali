@@ -1729,6 +1729,102 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
      * was most of the wait before the X screen appeared. A missing required file forces the
      * extraction again, so a partial install cannot hide behind the stamp.
      */
+    /**
+     * Driver archives come from different hands: some carry usr/lib + usr/share/vulkan/icd.d,
+     * some are flat (libvulkan_*.so and the ICD json at the archive root) or use lib/, lib64/,
+     * panvk/. The guest loader only looks in usr/lib (LD_LIBRARY_PATH) and the one ICD file we
+     * point VK_ICD_FILENAMES at, so anything else is moved there and the manifest is rewritten
+     * to the library that actually exists. Returns false when no Vulkan library is present.
+     */
+    private boolean normalizeVulkanDriverLayout(File rootDir, String icdName) {
+        File libDir = new File(rootDir, "usr/lib");
+        File icdDir = new File(rootDir, "usr/share/vulkan/icd.d");
+        if (!libDir.isDirectory() && !libDir.mkdirs()) return false;
+        if (!icdDir.isDirectory() && !icdDir.mkdirs()) return false;
+        File mainLib = null;
+        // Bounded walk: a misplaced payload sits at the archive root or one or two levels down;
+        // never descend into the Wine prefix / system trees.
+        final java.util.Set<String> skip = new java.util.HashSet<>(java.util.Arrays.asList(
+                "home", "tmp", "proc", "sys", "dev", "etc", "var", "boot", "root", "opt", "bin", "sbin", "libexec", "run"));
+        java.util.Deque<File> stack = new java.util.ArrayDeque<>();
+        java.util.Deque<Integer> depths = new java.util.ArrayDeque<>();
+        stack.push(rootDir); depths.push(0);
+        int visited = 0;
+        while (!stack.isEmpty() && visited < 20000) {
+            File dir = stack.pop(); int depth = depths.pop();
+            File[] children = dir.listFiles();
+            if (children == null) continue;
+            for (File f : children) {
+                if (++visited > 20000) break;
+                String n = f.getName();
+                if (f.isDirectory()) {
+                    if (depth < 3 && !f.equals(libDir) && !skip.contains(n) && !n.startsWith(".") && !isPathInside(f, libDir)) {
+                        stack.push(f); depths.push(depth + 1);
+                    }
+                } else if (n.startsWith("libvulkan") && n.endsWith(".so") && !isPathInside(dir, libDir)) {
+                    File target = new File(libDir, n);
+                    if (moveFile(f, target)) {
+                        Log.i("GraphicsDriverExtraction", "driver layout: moved " + f.getAbsolutePath() + " -> " + target.getAbsolutePath());
+                    }
+                } else if ((n.contains("icd") || n.startsWith("panvk_") || n.startsWith("wrapper_")) && n.endsWith(".json") && !isPathInside(dir, icdDir)) {
+                    File target = new File(icdDir, n);
+                    if (moveFile(f, target)) {
+                        Log.i("GraphicsDriverExtraction", "driver layout: moved manifest " + f.getAbsolutePath() + " -> " + target.getAbsolutePath());
+                    }
+                }
+            }
+        }
+        File[] libs = libDir.listFiles((d, n) -> n.startsWith("libvulkan") && n.endsWith(".so") && n.contains("panfrost"));
+        File[] anyLibs = libDir.listFiles((d, n) -> n.startsWith("libvulkan") && n.endsWith(".so"));
+        mainLib = (libs != null && libs.length > 0) ? libs[0] : (anyLibs != null && anyLibs.length > 0 ? anyLibs[0] : null);
+        if (mainLib == null) return false;
+        File icdFile = new File(icdDir, icdName);
+        if (!icdFile.isFile()) {
+            File[] jsons = icdDir.listFiles((d, n) -> n.endsWith(".json"));
+            if (jsons != null && jsons.length > 0) {
+                if (jsons[0].renameTo(icdFile))
+                    Log.i("GraphicsDriverExtraction", "driver layout: manifest " + jsons[0].getName() + " renamed to " + icdName);
+            }
+        }
+        if (icdFile.isFile()) {
+            try {
+                String content = com.winlator.cmod.core.FileUtils.readString(icdFile);
+                org.json.JSONObject obj = new org.json.JSONObject(content == null ? "{}" : content);
+                org.json.JSONObject icd = obj.optJSONObject("ICD");
+                String libraryPath = icd == null ? null : icd.optString("library_path", null);
+                File referenced = null;
+                if (libraryPath != null && !libraryPath.isEmpty()) {
+                    File byName = new File(libDir, new File(libraryPath).getName());
+                    referenced = libraryPath.startsWith("/") ? new File(rootDir, libraryPath) : byName;
+                    if (!referenced.isFile()) referenced = byName.isFile() ? byName : null;
+                }
+                if (referenced == null && icd != null) {
+                    icd.put("library_path", mainLib.getName());
+                    com.winlator.cmod.core.FileUtils.writeString(icdFile, obj.toString(4));
+                    Log.i("GraphicsDriverExtraction", "driver layout: manifest library_path -> " + mainLib.getName()
+                            + " (was " + libraryPath + ")");
+                }
+            } catch (Exception e) {
+                Log.w("GraphicsDriverExtraction", "driver layout: manifest check failed: " + e.getMessage());
+            }
+        }
+        return true;
+    }
+
+    private static boolean moveFile(File from, File to) {
+        if (from.renameTo(to)) return true;
+        if (com.winlator.cmod.core.FileUtils.copy(from, to)) { from.delete(); return true; }
+        return false;
+    }
+
+    private static boolean isPathInside(File child, File parent) {
+        String c;
+        try { c = child.getCanonicalPath() + "/"; } catch (Exception e) { return false; }
+        String p;
+        try { p = parent.getCanonicalPath() + "/"; } catch (Exception e) { return false; }
+        return c.startsWith(p);
+    }
+
     /** Uncompressed length of an asset (0 when unknown); part of the install stamp identity. */
     private long assetLength(String assetName) {
         try (android.content.res.AssetFileDescriptor afd = getAssets().openFd(assetName)) {
@@ -3748,12 +3844,27 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // The driver's main library is the proof the package was really unpacked; without this
         // check a deleted/half-extracted payload kept its "installed" stamp forever.
         String driverRequired = panVK ? "usr/lib/libvulkan_panfrost.so" : "usr/lib/libvulkan_wrapper.so";
+        // The bundled driver in the APK is the source of truth. installDriversFromAssets() copies
+        // every bundled package into files/graphics_driver on first boot; with the internal copy
+        // preferred, a package replaced in a newer APK was never unpacked again (the stamp of
+        // the untouched internal copy kept matching) - the "updated panvk-26.3.1 not enabled"
+        // report. The internal copy is refreshed from the asset after a successful deploy.
         boolean driverOk = extractArchiveOnce("driver_" + driverFile.replace('/', '_'), driverFile, internalDriverFile,
-                false, rootDir, driverRequired, skipMacMetadata);
+                panVK, rootDir, driverRequired, skipMacMetadata);
+        driverOk &= normalizeVulkanDriverLayout(rootDir, panVK ? "panvk_icd.aarch64.json" : "wrapper_icd.aarch64.json");
+        boolean driverPresent = new File(rootDir, driverRequired).exists();
         Log.i("GraphicsDriverExtraction", "driver package " + driverFile + " deployed=" + driverOk
-                + " (" + driverRequired + " present=" + new File(rootDir, driverRequired).exists() + ")");
-        if (!new File(rootDir, driverRequired).exists())
+                + " (" + driverRequired + " present=" + driverPresent + ", size=" + new File(rootDir, driverRequired).length() + ")");
+        if (!driverPresent)
             Log.e("GraphicsDriverExtraction", "DRIVER NOT DEPLOYED: " + driverRequired + " missing under " + rootDir);
+        if (panVK && driverPresent && (internalDriverFile.getParentFile() == null || internalDriverFile.getParentFile().exists() || internalDriverFile.getParentFile().mkdirs())) {
+            try (java.io.InputStream in = getAssets().open(driverFile);
+                 java.io.OutputStream out = new java.io.FileOutputStream(internalDriverFile)) {
+                com.winlator.cmod.core.StreamUtils.copy(in, out);
+            } catch (Exception e) {
+                Log.w("GraphicsDriverExtraction", "could not refresh internal driver copy: " + e.getMessage());
+            }
+        }
 
         // Standalone PanVK (ported from zenithblue-oss/WinlatorMali): no BCn layer, no
         // adrenotools, no wrapper and no WRAPPER_* settings; only the Mesa WSI options apply.
