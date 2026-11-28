@@ -1825,6 +1825,31 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return c.startsWith(p);
     }
 
+    private static String streamDigest(java.io.InputStream in) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[1 << 16];
+            for (int r; (r = in.read(buf)) > 0; ) md.update(buf, 0, r);
+            StringBuilder sb = new StringBuilder(16);
+            for (byte b : md.digest()) sb.append(String.format("%02x", b));
+            return sb.substring(0, 16);
+        } catch (Exception e) {
+            return "0";
+        } finally {
+            try { in.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static String streamDigest(File file) {
+        try { return streamDigest(new java.io.FileInputStream(file)); }
+        catch (Exception e) { return "0"; }
+    }
+
+    private String assetDigest(String assetName) {
+        try { return streamDigest(getAssets().open(assetName)); }
+        catch (Exception e) { return "0"; }
+    }
+
     /** Uncompressed length of an asset (0 when unknown); part of the install stamp identity. */
     private long assetLength(String assetName) {
         try (android.content.res.AssetFileDescriptor afd = getAssets().openFd(assetName)) {
@@ -1845,12 +1870,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (!stampsDir.isDirectory() && !stampsDir.mkdirs()) return false;
         File stampFile = new File(stampsDir, tag);
         boolean useAsset = assetFirst || internal == null || !internal.exists();
-        // The stamp must change when the APK's archive changes: a driver package updated between
-        // two builds with the same versionCode (panvk-26.3.1.tzst replaced) was never unpacked
-        // again, so the new driver "did not enable" and no extracted .so could be found.
+        // Identity = content digest, so ANY replaced archive (bundled one in a newer APK, or the
+        // copy the user installed through Manage Graphics Drivers) is unpacked again.
         String identity = useAsset
-                ? "asset:" + AppUtils.getVersionCode(this) + ":" + assetName + ":" + assetLength(assetName)
-                : "file:" + internal.getAbsolutePath() + ":" + internal.length() + ":" + internal.lastModified();
+                ? "asset:" + AppUtils.getVersionCode(this) + ":" + assetName + ":" + assetDigest(assetName)
+                : "file:" + internal.getAbsolutePath() + ":" + streamDigest(internal);
         boolean required = requiredPath == null || new File(rootDir, requiredPath).exists();
         if (required && stampFile.isFile()) {
             String previous = FileUtils.readString(stampFile);
@@ -3844,27 +3868,20 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // The driver's main library is the proof the package was really unpacked; without this
         // check a deleted/half-extracted payload kept its "installed" stamp forever.
         String driverRequired = panVK ? "usr/lib/libvulkan_panfrost.so" : "usr/lib/libvulkan_wrapper.so";
-        // The bundled driver in the APK is the source of truth. installDriversFromAssets() copies
-        // every bundled package into files/graphics_driver on first boot; with the internal copy
-        // preferred, a package replaced in a newer APK was never unpacked again (the stamp of
-        // the untouched internal copy kept matching) - the "updated panvk-26.3.1 not enabled"
-        // report. The internal copy is refreshed from the asset after a successful deploy.
+        // Manage Graphics Drivers: "update" installs the user's archive as
+        // files/graphics_driver/<name> (wins over the bundled one), "reset" deletes it (back to
+        // the bundled package). So the internal copy is preferred and NEVER overwritten here;
+        // the stamp is a content digest, so either side changing re-unpacks the package.
+        boolean driverInternal = internalDriverFile.isFile();
         boolean driverOk = extractArchiveOnce("driver_" + driverFile.replace('/', '_'), driverFile, internalDriverFile,
-                panVK, rootDir, driverRequired, skipMacMetadata);
+                false, rootDir, driverRequired, skipMacMetadata);
         driverOk &= normalizeVulkanDriverLayout(rootDir, panVK ? "panvk_icd.aarch64.json" : "wrapper_icd.aarch64.json");
         boolean driverPresent = new File(rootDir, driverRequired).exists();
-        Log.i("GraphicsDriverExtraction", "driver package " + driverFile + " deployed=" + driverOk
-                + " (" + driverRequired + " present=" + driverPresent + ", size=" + new File(rootDir, driverRequired).length() + ")");
+        Log.i("GraphicsDriverExtraction", "driver package " + driverFile + " source=" + (driverInternal ? "internal(user)" : "asset")
+                + " deployed=" + driverOk + " (" + driverRequired + " present=" + driverPresent
+                + ", size=" + new File(rootDir, driverRequired).length() + ")");
         if (!driverPresent)
             Log.e("GraphicsDriverExtraction", "DRIVER NOT DEPLOYED: " + driverRequired + " missing under " + rootDir);
-        if (panVK && driverPresent && (internalDriverFile.getParentFile() == null || internalDriverFile.getParentFile().exists() || internalDriverFile.getParentFile().mkdirs())) {
-            try (java.io.InputStream in = getAssets().open(driverFile);
-                 java.io.OutputStream out = new java.io.FileOutputStream(internalDriverFile)) {
-                com.winlator.cmod.core.StreamUtils.copy(in, out);
-            } catch (Exception e) {
-                Log.w("GraphicsDriverExtraction", "could not refresh internal driver copy: " + e.getMessage());
-            }
-        }
 
         // Standalone PanVK (ported from zenithblue-oss/WinlatorMali): no BCn layer, no
         // adrenotools, no wrapper and no WRAPPER_* settings; only the Mesa WSI options apply.
