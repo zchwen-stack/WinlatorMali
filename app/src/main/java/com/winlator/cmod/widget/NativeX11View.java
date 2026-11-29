@@ -98,10 +98,21 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
         @Override public void onDisplayChanged(int id) {
             synchronized (NativeX11View.this) {
                 Display display = getDisplay();
-                if (!destroyed && display != null && display.getDisplayId() == id) updateOptions();
+                if (destroyed || display == null || display.getDisplayId() != id) return;
+                // Display change events also fire for brightness/HDR/cutout churn that changes
+                // nothing for us. Each re-application marks the native screen dirty and can vote
+                // the refresh rate again - one of the sources of the occasional flash. Only
+                // re-apply when the mode itself changed.
+                Display.Mode mode = display.getMode();
+                String signature = mode.getModeId() + ":" + display.getRefreshRate() + ":"
+                        + mode.getPhysicalWidth() + "x" + mode.getPhysicalHeight() + ":" + highRefreshRate + ":" + frameGenRequested;
+                if (signature.equals(displaySignature)) return;
+                displaySignature = signature;
+                updateOptions();
             }
         }
     };
+    private String displaySignature;
     private FrameRating classicHud;
     private WinlatorHUD modernHud;
     private int hudMode;
