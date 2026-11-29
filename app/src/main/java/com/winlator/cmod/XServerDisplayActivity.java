@@ -650,6 +650,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         this.presentRR = "1".equals(this.displayxConfig.get("presentRR"));
         this.graphicsDriverConfig = GraphicsDriverConfigDialog.parseGraphicsDriverConfig(graphicsDriverConfig);
         this.dxwrapperConfig = DXVKConfigDialog.parseConfig(dxwrapperConfig);
+        // Gladio is an indirect GLX client: its GL commands are executed by the server-side
+        // gladiorenderer of the Java X server. The X++ native server is direct-rendering only
+        // (ludashix11/src/native_glx.cpp implements no server-side GL and rejects indirect
+        // contexts), so under X++ a Gladio context never starts - "Gladio enabled but not
+        // working". A session that selects Gladio therefore runs on the Java X server.
+        if (nativeX11Mode && Container.OPENGL_GLADIO.equals(Container.getOpenglBackend(graphicsDriver, graphicsDriverConfig))) {
+            Log.w("XServerDisplayActivity", "Gladio selected: X++ has no server-side GLX, this session runs on the Java X server");
+            nativeX11Mode = false;
+        }
 
         if (!wineInfo.isWin64()) {
             onExtractFileListener = (file, size) -> {
@@ -1713,22 +1722,25 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
      * is missing; the GL/GLX names always point at libGL.so.1.7.0 (FileUtils.symlink replaces
      * whatever Zink left under those names).
      */
+    /**
+     * Gladio, upstream WinlatorMali logic (GunaCharanTeja / zenithblue-oss): the package is
+     * unpacked into the rootfs on every launch - the user's copy from Manage Graphics Drivers
+     * when present, else the bundled archive - and the GL/GLX names point at libGL.so.1.7.0
+     * (FileUtils.symlink replaces whatever another stack left under those names). Nothing else.
+     */
     private void deployGladioOpenGL(File rootDir) {
         File libDir = new File(rootDir, "usr/lib");
         File gladioLib = new File(libDir, "libGL.so.1.7.0");
         String gladioAsset = "graphics_driver/gladio-" + DefaultVersion.GLADIO + ".tzst";
         File internalGladio = new File(getFilesDir(), gladioAsset);
-        String source;
         boolean ok;
+        String source;
         if (internalGladio.exists()) {
             source = "internal(user) " + internalGladio.length() + "B";
             ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, internalGladio, rootDir);
-        } else if (firstTimeBoot || !gladioLib.exists()) {
+        } else {
             source = "asset " + gladioAsset;
             ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, gladioAsset, rootDir);
-        } else {
-            source = "kept (library present, first boot done)";
-            ok = true;
         }
         FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGL.so.1").getAbsolutePath());
         FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGL.so").getAbsolutePath());
@@ -1742,7 +1754,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             links.append(n).append("->").append(t).append(' ');
         }
         Log.i("OpenGLBackend", "gladio source=" + source + " unpacked=" + ok + " lib=" + gladioLib.isFile() + " size=" + gladioLib.length()
-                + " links=" + links + " env GALLIUM_DRIVER=" + envVars.get("GALLIUM_DRIVER") + " MESA_LOADER_DRIVER_OVERRIDE=" + envVars.get("MESA_LOADER_DRIVER_OVERRIDE"));
+                + " links=" + links + " nativeX11=" + nativeX11Mode);
         if (!gladioLib.isFile()) Log.e("OpenGLBackend", "GLADIO NOT DEPLOYED: " + gladioLib + " missing (source " + source + ")");
     }
 
@@ -1898,7 +1910,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, assetName, rootDir, listener);
             if (!ok) Log.e("GraphicsDriverExtraction", "bundled asset " + assetName + " failed to unpack");
         }
-        normalizeVulkanDriverLayout(rootDir, icdName);
         File lib = new File(rootDir, requiredLib);
         Log.i("GraphicsDriverExtraction", "driver package " + assetName + " source=" + source + " unpacked=" + ok
                 + " files=" + counter[0] + " libs=" + libs + " -> " + requiredLib + " present=" + lib.isFile()
@@ -4014,7 +4025,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 // PanVK default) still carries Mesa's libGL.so.1.5.0 / libglapi / libGLX.so.0.0.0.
                 // Left in place they shadow the Gladio names for every client that links them
                 // directly, which is how "Gladio enabled but not deployed" looked on panvk-26.3.1.
-                removeZinkOpenGL(rootDir);
                 deployGladioOpenGL(rootDir);
             } else {
                 deployLegacyZink(rootDir);
@@ -4072,7 +4082,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // winex11's EGL window surfaces go through the presenter this build ships, so the Wine
         // version no longer forces Gladio behind the user's back.
         if (gladioOpenGL) {
-            removeZinkOpenGL(rootDir);
             deployGladioOpenGL(rootDir);
         } else {
             deployLegacyZink(rootDir);
