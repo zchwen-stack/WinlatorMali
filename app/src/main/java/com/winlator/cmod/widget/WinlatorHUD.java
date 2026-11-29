@@ -1477,14 +1477,24 @@ public class WinlatorHUD extends View {
     private boolean isDisplayX = false;
 
     public void setDisplayDriver(String displayDriver) {
+        setDisplayDriver(displayDriver, false);
+    }
+
+    /**
+     * Renderer line of the HUD. The label names the display backend that actually presents the
+     * session: "DisplayX", "Vulkan" (Vulkan compositor / X++ Vulkan backend) or "EGL" (the EGL
+     * renderer, whichever entry point chose it - an X11 (Native) container or the X++ Gladio
+     * fallback). A native X++ backend is marked with a "+" prefix, so "+Vulkan" proves the X++
+     * Vulkan backend is live while a plain "Vulkan"/"EGL" means the Java X server presents.
+     */
+    public void setDisplayDriver(String displayDriver, boolean isNative) {
         this.isDisplayX = displayDriver != null && displayDriver.equalsIgnoreCase("displayx");
-        // Show the real rendering backend, not a generic "EGL": every display
-        // driver ultimately presents through EGL, but the user wants to see
-        // which one (DisplayX / Vulkan compositor / OpenGL renderer) is active.
-        String driver = displayDriver != null ? displayDriver.toLowerCase() : "";
+        this.isNative = isNative;
+        String driver = displayDriver != null ? displayDriver.toLowerCase(Locale.US) : "";
         if (isDisplayX) this.rendererLabel = "DisplayX";
         else if (driver.equals("vulkan")) this.rendererLabel = "Vulkan";
-        else this.rendererLabel = "OpenGL";
+        else if (driver.equals("egl") || driver.equals("opengl") || driver.isEmpty()) this.rendererLabel = "EGL";
+        else this.rendererLabel = formatRendererName(displayDriver);
         this.strRend = (isNative ? "+" : "") + rendererLabel;
         this.layoutDirty = true;
         postInvalidate();
