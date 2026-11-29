@@ -1719,7 +1719,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         File[] before = libDir.listFiles();
         if (before != null) for (File f : before) {
             String n = f.getName();
-            if (n.matches("libGL\.so\.1\..*|libGLX\.so\.0\..*|libglapi\.so\.0\..*")) deleteQuietly(f);
+            if (n.matches("libGL\\.so\\.1\\..*|libGLX\\.so\\.0\\..*|libglapi\\.so\\.0\\..*")) deleteQuietly(f);
         }
         final int[] counter = {0};
         final java.util.List<String> shipped = new java.util.ArrayList<>();
@@ -1749,7 +1749,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         File[] after = libDir.listFiles();
         if (after != null) for (File f : after) {
             String n = f.getName();
-            if (f.isFile() && !isSymlink(f) && n.matches("libGL\.so\.1(\.[0-9]+)*")) {
+            if (f.isFile() && !isSymlink(f) && n.matches("libGL\\.so\\.1(\\.[0-9]+)*")) {
                 if (realGl == null || glVersion(n) > glVersion(realGl.getName())) realGl = f;
             }
         }
