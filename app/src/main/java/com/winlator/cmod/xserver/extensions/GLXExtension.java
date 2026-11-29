@@ -361,8 +361,14 @@ public class GLXExtension implements Extension {
         if (drawable != null) {
             return new short[]{drawable.width, drawable.height};
         }
-        Log.w("GLXExtension", "getWindowSize: resource id " + id + " not found in WindowManager or DrawableManager");
-        return new short[]{0, 0};
+        // A GLX drawable that this server never registered (Gladio-side pixmap, pbuffer or a window
+        // id the client has not mapped yet) must not collapse into a 0x0 surface: that is how a
+        // GPU probe / offscreen renderer died right after creating its context. Hand out the screen
+        // size so the context has a valid, full-frame surface.
+        com.winlator.cmod.xserver.ScreenInfo info = xServer.screenInfo;
+        short sw = info != null ? info.width : 1280, sh = info != null ? info.height : 720;
+        Log.w("GLXExtension", "getWindowSize: resource id " + id + " not found in WindowManager or DrawableManager, using screen " + sw + "x" + sh);
+        return new short[]{sw, sh};
     }
 
     @Keep

@@ -656,8 +656,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // contexts), so under X++ a Gladio context never starts - "Gladio enabled but not
         // working". A session that selects Gladio therefore runs on the Java X server.
         if (nativeX11Mode && Container.OPENGL_GLADIO.equals(Container.getOpenglBackend(graphicsDriver, graphicsDriverConfig))) {
-            Log.w("XServerDisplayActivity", "Gladio selected: X++ has no server-side GLX, this session runs on the Java X server");
+            // The X++ container carries displayDriver "displayx" (legacy id) and its renderer choice in
+            // rendererMethod. Left as is, the Java X server would pick the software DisplayXView
+            // (black screen, HUD "DisplayX"). Gladio's proven combination in upstream WinlatorMali
+            // is the EGL renderer, so the fallback session runs on that.
+            Log.w("XServerDisplayActivity", "Gladio selected: X++ has no server-side GLX, this session runs on the Java X server"
+                    + " (renderer " + rendererMethod + " -> egl; displayDriver " + displayDriver + " -> opengl)");
             nativeX11Mode = false;
+            displayDriver = "opengl";
+            rendererMethod = "egl";
         }
 
         if (!wineInfo.isWin64()) {
