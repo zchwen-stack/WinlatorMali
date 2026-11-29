@@ -1825,6 +1825,62 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return c.startsWith(p);
     }
 
+    /**
+     * Unpacks the selected driver package into the rootfs on every container start and reports
+     * exactly what came out: source (user copy or bundled asset), number of files, the Vulkan
+     * libraries / manifests, and whether the driver's main library is in place afterwards.
+     */
+    private boolean deployDriverPackage(String assetName, File internal, File rootDir, String icdName, String requiredLib) {
+        File stampsDir = new File(rootDir, ".install_stamps");
+        File oldStamp = new File(stampsDir, "driver_" + assetName.replace('/', '_'));
+        if (oldStamp.isFile()) oldStamp.delete();
+        final int[] counter = {0};
+        final java.util.List<String> libs = new java.util.ArrayList<>();
+        final com.winlator.cmod.core.OnExtractFileListener listener = (file, size) -> {
+            if (file.getName().startsWith("._") || file.getName().equals(".DS_Store")) return null;
+            counter[0]++;
+            String n = file.getName();
+            if (n.startsWith("libvulkan") || n.endsWith(".json") || n.endsWith(".so")) libs.add(n + "(" + size + ")");
+            return file;
+        };
+        boolean ok = false;
+        String source;
+        if (internal != null && internal.isFile()) {
+            source = "internal(user) " + internal.getName() + " " + internal.length() + "B";
+            ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, internal, rootDir, listener);
+            if (!ok) {
+                Log.e("GraphicsDriverExtraction", "user copy " + internal + " is not a tar.zst archive (or is damaged): " + describeArchive(internal));
+                counter[0] = 0; libs.clear();
+            }
+        } else source = null;
+        if (!ok) {
+            source = "asset " + assetName;
+            ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, assetName, rootDir, listener);
+            if (!ok) Log.e("GraphicsDriverExtraction", "bundled asset " + assetName + " failed to unpack");
+        }
+        normalizeVulkanDriverLayout(rootDir, icdName);
+        File lib = new File(rootDir, requiredLib);
+        Log.i("GraphicsDriverExtraction", "driver package " + assetName + " source=" + source + " unpacked=" + ok
+                + " files=" + counter[0] + " libs=" + libs + " -> " + requiredLib + " present=" + lib.isFile()
+                + " size=" + lib.length() + " icd=" + new File(rootDir, "usr/share/vulkan/icd.d/" + icdName).isFile());
+        if (!lib.isFile())
+            Log.e("GraphicsDriverExtraction", "DRIVER NOT DEPLOYED: " + requiredLib + " missing under " + rootDir);
+        return ok && lib.isFile();
+    }
+
+    private static String describeArchive(File f) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] head = new byte[8];
+            int n = in.read(head);
+            StringBuilder sb = new StringBuilder("head=");
+            for (int i = 0; i < n; i++) sb.append(String.format("%02x ", head[i]));
+            sb.append("size=").append(f.length());
+            return sb.toString();
+        } catch (Exception e) {
+            return "unreadable: " + e.getMessage();
+        }
+    }
+
     private static String streamDigest(java.io.InputStream in) {
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
@@ -3868,20 +3924,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // The driver's main library is the proof the package was really unpacked; without this
         // check a deleted/half-extracted payload kept its "installed" stamp forever.
         String driverRequired = panVK ? "usr/lib/libvulkan_panfrost.so" : "usr/lib/libvulkan_wrapper.so";
-        // Manage Graphics Drivers: "update" installs the user's archive as
-        // files/graphics_driver/<name> (wins over the bundled one), "reset" deletes it (back to
-        // the bundled package). So the internal copy is preferred and NEVER overwritten here;
-        // the stamp is a content digest, so either side changing re-unpacks the package.
-        boolean driverInternal = internalDriverFile.isFile();
-        boolean driverOk = extractArchiveOnce("driver_" + driverFile.replace('/', '_'), driverFile, internalDriverFile,
-                false, rootDir, driverRequired, skipMacMetadata);
-        driverOk &= normalizeVulkanDriverLayout(rootDir, panVK ? "panvk_icd.aarch64.json" : "wrapper_icd.aarch64.json");
-        boolean driverPresent = new File(rootDir, driverRequired).exists();
-        Log.i("GraphicsDriverExtraction", "driver package " + driverFile + " source=" + (driverInternal ? "internal(user)" : "asset")
-                + " deployed=" + driverOk + " (" + driverRequired + " present=" + driverPresent
-                + ", size=" + new File(rootDir, driverRequired).length() + ")");
-        if (!driverPresent)
-            Log.e("GraphicsDriverExtraction", "DRIVER NOT DEPLOYED: " + driverRequired + " missing under " + rootDir);
+        // The selected package is unpacked into the rootfs on EVERY container start - no stamp,
+        // no cache. The copy in files/graphics_driver (Manage Graphics Drivers > update) wins over
+        // the bundled one; nothing ever overwrites the user's copy.
+        deployDriverPackage(driverFile, internalDriverFile, rootDir,
+                panVK ? "panvk_icd.aarch64.json" : "wrapper_icd.aarch64.json", driverRequired);
 
         // Standalone PanVK (ported from zenithblue-oss/WinlatorMali): no BCn layer, no
         // adrenotools, no wrapper and no WRAPPER_* settings; only the Mesa WSI options apply.

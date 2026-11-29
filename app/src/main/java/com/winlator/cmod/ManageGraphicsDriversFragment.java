@@ -31,8 +31,10 @@ import com.winlator.cmod.core.StreamUtils;
 import com.winlator.cmod.core.TarCompressorUtils;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -359,9 +361,8 @@ public class ManageGraphicsDriversFragment extends Fragment {
         if (requestCode == MainActivity.OPEN_FILE_REQUEST_CODE && resultCode == Activity.RESULT_OK && data != null) {
             Uri uri = data.getData();
             String fileName = FileUtils.getUriFileName(getContext(), uri);
-            // Any file name is accepted: the package is unpacked and rewritten into the canonical
-            // layout for the selected slot (see GraphicsDriverPackageInstaller), so a PanVK build
-            // published under another name installs exactly like the bundled one.
+            // The picked archive is copied as-is onto the selected slot; it is unpacked into the
+            // rootfs on every container start (XServerDisplayActivity.deployDriverPackage).
             String message = fileName != null && !fileName.equals(selectedDriverFile)
                     ? getString(R.string.update_driver_confirm_anyname, fileName, selectedDriverFile)
                     : getString(R.string.update_driver_confirm, selectedDriverFile);
@@ -404,21 +405,39 @@ public class ManageGraphicsDriversFragment extends Fragment {
         final String slot = selectedDriverFile;
 
         new Thread(() -> {
-            // Unpacks the picked archive whatever its name/layout and rewrites it into the
-            // canonical layout of the selected slot (foreign PanVK builds included).
-            final com.winlator.cmod.contents.GraphicsDriverPackageInstaller.Result result =
-                    com.winlator.cmod.contents.GraphicsDriverPackageInstaller.install(ctx, uri, slot);
+            String error = null;
+            long size = 0;
+            try {
+                File driversDir = new File(ctx.getFilesDir(), "graphics_driver");
+                if (!driversDir.isDirectory() && !driversDir.mkdirs()) throw new IOException("cannot create graphics_driver");
+                File dest = new File(driversDir, slot);
+                File tmp = new File(driversDir, slot + ".tmp");
+                try (InputStream in = ctx.getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(tmp)) {
+                    if (in == null) throw new IOException("cannot open the selected file");
+                    byte[] buf = new byte[1 << 16];
+                    for (int r; (r = in.read(buf)) > 0; ) { out.write(buf, 0, r); size += r; }
+                    out.flush();
+                }
+                if (size < 8) throw new IOException("file is empty");
+                if (dest.exists() && !dest.delete()) throw new IOException("cannot replace " + slot);
+                if (!tmp.renameTo(dest)) throw new IOException("cannot move onto " + slot);
+            } catch (Exception e) {
+                error = e.getMessage();
+            }
+            final String err = error;
+            final long bytes = size;
             if (getActivity() == null) return;
             getActivity().runOnUiThread(() -> {
                 preloaderDialog.closeOnUiThread();
-                if (result.ok) {
-                    AppUtils.showToast(getContext(), result.message
-                            + (result.version != null ? "  版本: " + result.version : ""));
+                if (err == null) {
+                    AppUtils.showToast(getContext(), "已安装 " + slot + " (" + bytes / 1024 + " KB)，进入容器时解压生效");
                 } else {
-                    AppUtils.showToast(getContext(), getString(R.string.driver_update_failed) + " " + result.message);
+                    AppUtils.showToast(getContext(), getString(R.string.driver_update_failed) + " " + err);
                 }
                 loadDrivers();
             });
         }).start();
     }
+
 }
