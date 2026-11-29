@@ -1708,18 +1708,89 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
      */
     private void deployGladioOpenGL(File rootDir) {
         File libDir = new File(rootDir, "usr/lib");
+        if (!libDir.isDirectory() && !libDir.mkdirs()) { Log.e("OpenGLBackend", "gladio: cannot create " + libDir); return; }
         String gladioFile = "graphics_driver/gladio-" + DefaultVersion.GLADIO + ".tzst";
-        // A Gladio updated from Manage Graphics Drivers is applied on every launch (it was only
-        // ever read from the built-in asset and only on a container's first boot, so updating it
-        // there never took effect). The extracted payload is stamped, so a launch with the same
-        // archive does not unpack it again.
         File internalGladio = new File(getFilesDir(), gladioFile);
-        extractArchiveOnce("gladio", gladioFile, internalGladio, false, rootDir,
-                "usr/lib/libGL.so.1.7.0", null);
-        FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGL.so.1").getAbsolutePath());
-        FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGL.so").getAbsolutePath());
-        FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGLX.so.0").getAbsolutePath());
-        FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGLX.so").getAbsolutePath());
+        // Every launch, like the Vulkan driver package: drop the GL names of the previous run
+        // (Zink's or an older Gladio), unpack the selected archive (the user's copy from Manage
+        // Graphics Drivers first, else the bundled one), then point the GL/GLX names at the
+        // library the archive actually shipped - not at a hard-coded soname.
+        for (String name : ZINK_GL_FILES) deleteQuietly(new File(libDir, name));
+        File[] before = libDir.listFiles();
+        if (before != null) for (File f : before) {
+            String n = f.getName();
+            if (n.matches("libGL\.so\.1\..*|libGLX\.so\.0\..*|libglapi\.so\.0\..*")) deleteQuietly(f);
+        }
+        final int[] counter = {0};
+        final java.util.List<String> shipped = new java.util.ArrayList<>();
+        final com.winlator.cmod.core.OnExtractFileListener listener = (file, size) -> {
+            counter[0]++;
+            String n = file.getName();
+            if (n.startsWith("libGL") || n.startsWith("libgl") || n.endsWith(".json")) shipped.add(n + "(" + size + ")");
+            return file;
+        };
+        boolean ok = false;
+        String source;
+        if (internalGladio.isFile()) {
+            source = "internal(user) " + internalGladio.getName() + " " + internalGladio.length() + "B";
+            ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, internalGladio, rootDir, listener);
+            if (!ok) {
+                Log.e("OpenGLBackend", "user gladio copy is not a tar.zst archive (or is damaged): " + describeArchive(internalGladio));
+                counter[0] = 0; shipped.clear();
+            }
+        } else source = null;
+        if (!ok) {
+            source = "asset " + gladioFile;
+            ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, gladioFile, rootDir, listener);
+            if (!ok) Log.e("OpenGLBackend", "bundled " + gladioFile + " failed to unpack");
+        }
+        // The real library: the highest libGL.so.1.x.y regular file the archive shipped.
+        File realGl = null;
+        File[] after = libDir.listFiles();
+        if (after != null) for (File f : after) {
+            String n = f.getName();
+            if (f.isFile() && !isSymlink(f) && n.matches("libGL\.so\.1(\.[0-9]+)*")) {
+                if (realGl == null || glVersion(n) > glVersion(realGl.getName())) realGl = f;
+            }
+        }
+        if (realGl != null) {
+            String target = realGl.getName();
+            if (!target.equals("libGL.so.1")) FileUtils.symlink(target, new File(libDir, "libGL.so.1").getAbsolutePath());
+            FileUtils.symlink(target, new File(libDir, "libGL.so").getAbsolutePath());
+            // Gladio's libGL carries the GLX entry points itself; the names always point at it.
+            FileUtils.symlink(target, new File(libDir, "libGLX.so.0").getAbsolutePath());
+            FileUtils.symlink(target, new File(libDir, "libGLX.so").getAbsolutePath());
+        }
+        StringBuilder links = new StringBuilder();
+        for (String n : new String[]{"libGL.so.1", "libGL.so", "libGLX.so.0", "libGLX.so"}) {
+            File f = new File(libDir, n);
+            String t;
+            try { t = java.nio.file.Files.readSymbolicLink(f.toPath()).toString(); } catch (Exception e) { t = f.isFile() ? "file(" + f.length() + ")" : "MISSING"; }
+            links.append(n).append("->").append(t).append(' ');
+        }
+        Log.i("OpenGLBackend", "gladio package source=" + source + " unpacked=" + ok + " files=" + counter[0]
+                + " shipped=" + shipped + " realGL=" + (realGl == null ? "NONE" : realGl.getName() + "(" + realGl.length() + ")")
+                + " links=" + links);
+        if (realGl == null) Log.e("OpenGLBackend", "GLADIO NOT DEPLOYED: no libGL.so.1(.x.y) library found under " + libDir);
+        // A Zink environment left in the container/shortcut must not steer Mesa GL away from Gladio.
+        envVars.remove("GALLIUM_DRIVER");
+        envVars.remove("MESA_LOADER_DRIVER_OVERRIDE");
+    }
+
+    private static void deleteQuietly(File f) {
+        if (f == null) return;
+        try {
+            if (java.nio.file.Files.isSymbolicLink(f.toPath())) java.nio.file.Files.deleteIfExists(f.toPath());
+            else if (f.exists() && !f.delete()) java.nio.file.Files.deleteIfExists(f.toPath());
+        } catch (Exception ignored) {}
+    }
+
+    private static long glVersion(String name) {
+        // "libGL.so.1.7.0" -> 1_07_00 so that 1.7.0 > 1.2.0 and 1.10.0 > 1.9.0
+        String[] parts = name.replace("libGL.so.", "").split("\\.");
+        long v = 0;
+        for (String p : parts) { try { v = v * 1000 + Integer.parseInt(p); } catch (Exception ignored) { break; } }
+        return v;
     }
 
     /**
