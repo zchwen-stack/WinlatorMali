@@ -1706,61 +1706,34 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
      * backend is chosen in the graphics settings, independently of the graphics driver and of the
      * display renderer (EGL, Vulkan, DisplayX).
      */
+    /**
+     * Gladio deployment, verbatim from upstream WinlatorMali (GunaCharanTeja / zenithblue-oss,
+     * extractGraphicsDriverFiles): the user's copy from Manage Graphics Drivers is unpacked on
+     * every launch; otherwise the bundled archive on a container's first boot or when the library
+     * is missing; the GL/GLX names always point at libGL.so.1.7.0 (FileUtils.symlink replaces
+     * whatever Zink left under those names).
+     */
     private void deployGladioOpenGL(File rootDir) {
         File libDir = new File(rootDir, "usr/lib");
-        if (!libDir.isDirectory() && !libDir.mkdirs()) { Log.e("OpenGLBackend", "gladio: cannot create " + libDir); return; }
-        String gladioFile = "graphics_driver/gladio-" + DefaultVersion.GLADIO + ".tzst";
-        File internalGladio = new File(getFilesDir(), gladioFile);
-        // Every launch, like the Vulkan driver package: drop the GL names of the previous run
-        // (Zink's or an older Gladio), unpack the selected archive (the user's copy from Manage
-        // Graphics Drivers first, else the bundled one), then point the GL/GLX names at the
-        // library the archive actually shipped - not at a hard-coded soname.
-        for (String name : ZINK_GL_FILES) deleteQuietly(new File(libDir, name));
-        File[] before = libDir.listFiles();
-        if (before != null) for (File f : before) {
-            String n = f.getName();
-            if (n.matches("libGL\\.so\\.1\\..*|libGLX\\.so\\.0\\..*|libglapi\\.so\\.0\\..*")) deleteQuietly(f);
-        }
-        final int[] counter = {0};
-        final java.util.List<String> shipped = new java.util.ArrayList<>();
-        final com.winlator.cmod.core.OnExtractFileListener listener = (file, size) -> {
-            counter[0]++;
-            String n = file.getName();
-            if (n.startsWith("libGL") || n.startsWith("libgl") || n.endsWith(".json")) shipped.add(n + "(" + size + ")");
-            return file;
-        };
-        boolean ok = false;
+        File gladioLib = new File(libDir, "libGL.so.1.7.0");
+        String gladioAsset = "graphics_driver/gladio-" + DefaultVersion.GLADIO + ".tzst";
+        File internalGladio = new File(getFilesDir(), gladioAsset);
         String source;
-        if (internalGladio.isFile()) {
-            source = "internal(user) " + internalGladio.getName() + " " + internalGladio.length() + "B";
-            ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, internalGladio, rootDir, listener);
-            if (!ok) {
-                Log.e("OpenGLBackend", "user gladio copy is not a tar.zst archive (or is damaged): " + describeArchive(internalGladio));
-                counter[0] = 0; shipped.clear();
-            }
-        } else source = null;
-        if (!ok) {
-            source = "asset " + gladioFile;
-            ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, gladioFile, rootDir, listener);
-            if (!ok) Log.e("OpenGLBackend", "bundled " + gladioFile + " failed to unpack");
+        boolean ok;
+        if (internalGladio.exists()) {
+            source = "internal(user) " + internalGladio.length() + "B";
+            ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, internalGladio, rootDir);
+        } else if (firstTimeBoot || !gladioLib.exists()) {
+            source = "asset " + gladioAsset;
+            ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, gladioAsset, rootDir);
+        } else {
+            source = "kept (library present, first boot done)";
+            ok = true;
         }
-        // The real library: the highest libGL.so.1.x.y regular file the archive shipped.
-        File realGl = null;
-        File[] after = libDir.listFiles();
-        if (after != null) for (File f : after) {
-            String n = f.getName();
-            if (f.isFile() && !isSymlink(f) && n.matches("libGL\\.so\\.1(\\.[0-9]+)*")) {
-                if (realGl == null || glVersion(n) > glVersion(realGl.getName())) realGl = f;
-            }
-        }
-        if (realGl != null) {
-            String target = realGl.getName();
-            if (!target.equals("libGL.so.1")) FileUtils.symlink(target, new File(libDir, "libGL.so.1").getAbsolutePath());
-            FileUtils.symlink(target, new File(libDir, "libGL.so").getAbsolutePath());
-            // Gladio's libGL carries the GLX entry points itself; the names always point at it.
-            FileUtils.symlink(target, new File(libDir, "libGLX.so.0").getAbsolutePath());
-            FileUtils.symlink(target, new File(libDir, "libGLX.so").getAbsolutePath());
-        }
+        FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGL.so.1").getAbsolutePath());
+        FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGL.so").getAbsolutePath());
+        FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGLX.so.0").getAbsolutePath());
+        FileUtils.symlink("libGL.so.1.7.0", new File(libDir, "libGLX.so").getAbsolutePath());
         StringBuilder links = new StringBuilder();
         for (String n : new String[]{"libGL.so.1", "libGL.so", "libGLX.so.0", "libGLX.so"}) {
             File f = new File(libDir, n);
@@ -1768,13 +1741,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             try { t = java.nio.file.Files.readSymbolicLink(f.toPath()).toString(); } catch (Exception e) { t = f.isFile() ? "file(" + f.length() + ")" : "MISSING"; }
             links.append(n).append("->").append(t).append(' ');
         }
-        Log.i("OpenGLBackend", "gladio package source=" + source + " unpacked=" + ok + " files=" + counter[0]
-                + " shipped=" + shipped + " realGL=" + (realGl == null ? "NONE" : realGl.getName() + "(" + realGl.length() + ")")
-                + " links=" + links);
-        if (realGl == null) Log.e("OpenGLBackend", "GLADIO NOT DEPLOYED: no libGL.so.1(.x.y) library found under " + libDir);
-        // A Zink environment left in the container/shortcut must not steer Mesa GL away from Gladio.
-        envVars.remove("GALLIUM_DRIVER");
-        envVars.remove("MESA_LOADER_DRIVER_OVERRIDE");
+        Log.i("OpenGLBackend", "gladio source=" + source + " unpacked=" + ok + " lib=" + gladioLib.isFile() + " size=" + gladioLib.length()
+                + " links=" + links + " env GALLIUM_DRIVER=" + envVars.get("GALLIUM_DRIVER") + " MESA_LOADER_DRIVER_OVERRIDE=" + envVars.get("MESA_LOADER_DRIVER_OVERRIDE"));
+        if (!gladioLib.isFile()) Log.e("OpenGLBackend", "GLADIO NOT DEPLOYED: " + gladioLib + " missing (source " + source + ")");
     }
 
     private static void deleteQuietly(File f) {
@@ -3946,7 +3915,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (panVK || panvkWrapperMode) {
             Log.i("GraphicsDriverExtraction", "graphics mode: " + (panvkWrapperMode ? "PanVK+wrapper" : "PanVK 26.3.1 standalone"));
         }
-        Log.i("GraphicsDriverExtraction", "OpenGL backend: " + openglBackend);
+        Log.i("GraphicsDriverExtraction", "OpenGL backend: " + openglBackend + " (graphicsDriver=" + graphicsDriver
+                + ", openglDriver=" + graphicsDriverConfig.get("openglDriver") + ", gladio=" + graphicsDriverConfig.get("gladio")
+                + ", useZink=" + graphicsDriverConfig.get("useZink") + ")");
         // Only this ICD is loaded (the loader skips its icd.d scan), so a wrapper json left by an
         // earlier launch is ignored. Standalone PanVK has no wrapper/adrenotools/BCn in the path.
         envVars.put("VK_ICD_FILENAMES", imageFs.getShareDir() + "/vulkan/icd.d/" + (panVK ? "panvk_icd.aarch64.json" : "wrapper_icd.aarch64.json"));
