@@ -666,6 +666,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             displayDriver = "opengl";
             rendererMethod = "egl";
         }
+        Log.i("XServerDisplayActivity", "Display server: " + (nativeX11Mode
+                ? "X++ native (backend " + rendererMethod + ", HUD shows +" + rendererMethod.toUpperCase() + ")"
+                : "Java X server (displayDriver=" + displayDriver + ", renderer=" + rendererMethod + ", HUD shows "
+                + (displayDriver.equalsIgnoreCase("vulkan") ? "Vulkan" : displayDriver.equalsIgnoreCase("displayx") ? "DisplayX" : "EGL") + ")"));
 
         if (!wineInfo.isWin64()) {
             onExtractFileListener = (file, size) -> {
@@ -1282,7 +1286,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             frameRating = new WinlatorHUD(this);
             frameRating.setDataSource(hudDataSource);
             frameRating.setWrapperName(graphicsDriver);
-            frameRating.setDisplayDriver(hudDisplayDriverLabel());
+            frameRating.setDisplayDriver(hudDisplayDriverLabel(), nativeX11View != null);
             xServer.setWinlatorHUD(frameRating);
             rootView.addView(frameRating);
             if (nativeX11View != null) nativeX11View.setFrameRating(frameRating);
@@ -2720,7 +2724,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             frameRating.setWrapperName(graphicsDriver);
             // Tell the HUD which backend really ran. Without this it keeps its
             // "EGL" default and the Vulkan renderer looks like it never started.
-            frameRating.setDisplayDriver(hudDisplayDriverLabel());
+            frameRating.setDisplayDriver(hudDisplayDriverLabel(), nativeX11View != null);
 
             xServer.setWinlatorHUD(frameRating);
             frameRating.enableByUser();
